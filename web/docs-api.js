@@ -11,7 +11,7 @@ const section = (title, text) => {
 };
 
 root.append(stats([
-  [t('3 种', '3'), t('访问方式：公开、登录、上报', 'access modes: public, signed-in, reporting'), 'shield'],
+  [t('4 种', '4'), t('访问方式：公开、浏览器、AI 代理、上报', 'access modes: public, browser, AI agent, reporting'), 'shield'],
   [t('每天', 'Daily'), t('公开统计更新一次', 'public statistics refresh'), 'clock'],
   [t('只读', 'Read-only'), t('访客不能运行查询', 'guests cannot run queries'), 'lock'],
 ]));
@@ -23,11 +23,12 @@ root.append(tiers({
       { icon: 'entra', title: t('网站主人和 AI 代理', 'Owner and AI agents'), text: t('网站登录，或 auth.dliu.com 导出的 Microsoft 令牌', 'Website sign-in, or a Microsoft token exported from auth.dliu.com') },
       { icon: 'code', title: t('网站脚本和播放器', 'Site scripts and players'), text: t('异步发送访问和播放报告', 'Send page and playback reports asynchronously') },
     ] },
-    { label: t('入口', 'Entry points'), badge: t('边缘', 'Edge'), tone: 'edge', link: t('访问 traffic.dliu.com', 'requests to traffic.dliu.com'), nodes: [
+    { label: t('入口', 'Entry points'), badge: t('边缘', 'Edge'), tone: 'edge', link: t('访问网站，或独立托管 API', 'website requests, or the separate managed API'), nodes: [
       { icon: 'cloudfront', title: 'CloudFront', text: t('/stats、/health、/api 和 /t', '/stats, /health, /api and /t') },
+      { icon: 'entra', title: 'API Gateway', text: t('独立的 AI 读取入口；验证 Microsoft 令牌', 'Separate AI read entry point; validates Microsoft tokens') },
     ] },
     { label: t('处理', 'Processing'), badge: t('应用', 'App'), tone: 'app', link: t('按访问类型分开处理', 'handled by access type'), nodes: [
-      { icon: 'lambda', title: t('仪表板后端', 'Dashboard backend'), text: t('检查登录，再查询；健康检查不运行查询', 'Checks sign-in before querying; health never runs queries') },
+      { icon: 'lambda', title: t('仪表板后端', 'Dashboard backend'), text: t('检查网站会话，或受信任的网关令牌、角色和权限，再复用相同查询', 'Checks website session, or trusted gateway token, role and scope, before reusing the same queries') },
       { icon: 'cloudfront', title: t('报告收集器', 'Report collector'), text: t('检查来源和内容；无需登录', 'Checks source and fields; no sign-in needed') },
     ] },
     { label: t('数据', 'Data'), badge: t('私有', 'Private'), tone: 'private', link: t('日志与按需汇总', 'logs and on-demand aggregation'), nodes: [
@@ -45,7 +46,7 @@ section(t('私人报表：网站和 AI 代理', 'Private reports: website and AI
 root.append(table([t('接口', 'Endpoint'), t('用途', 'Purpose')], [
   ['/api/me', t('当前用户和可查询的网站', 'Current user and configured sites')],
   ['/api/overview', t('访问总计、趋势和各网站汇总', 'Visit totals, trends and site summaries')],
-  ['/api/list', t('可搜索、分页的请求、页面、访客和来源列表', 'Searchable, paginated requests, pages, visitors and referrers')],
+  ['/api/list', t('可搜索、分页的请求、页面、IP 和来源列表', 'Searchable, paginated requests, pages, IPs and referrers')],
   ['/api/ip, /api/visitor, /api/page', t('单个 IP、访客或页面的详细报告', 'Details for one IP, visitor or page')],
   ['/api/video-audience', t('每个视频的播放次数、观看时长以及观看页和嵌入来源', 'Plays and watch time per video, split by watch page and embed')],
   ['/api/bot-records, /api/bots, /api/abuse, /api/networks', t('机器人活动、运行状态、信誉检查和网络名称', 'Bot activity, job status, reputation checks and network names')],
