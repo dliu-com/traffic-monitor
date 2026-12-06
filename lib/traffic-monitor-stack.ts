@@ -3,6 +3,9 @@ import * as path from 'path';
 import { Construct } from 'constructs';
 import {
   aws_athena as athena,
+  aws_apigatewayv2 as apigateway,
+  aws_apigatewayv2_authorizers as authorizers,
+  aws_apigatewayv2_integrations as integrations,
   aws_certificatemanager as acm,
   aws_cloudfront as cloudfront,
   aws_cloudfront_origins as origins,
@@ -17,6 +20,7 @@ import {
   aws_s3 as s3,
   aws_s3_deployment as s3deploy,
   aws_s3_notifications as s3n,
+  aws_ssm as ssm,
   CfnOutput,
   Duration,
   Fn,
@@ -26,6 +30,7 @@ import {
 } from 'aws-cdk-lib';
 
 const ROOT = path.join(__dirname, '..');
+const API_ROUTES: string[] = JSON.parse(fs.readFileSync(path.join(ROOT, 'lambda/dashboard/api-routes.json'), 'utf8'));
 
 // Drops whole-line comments and indentation to keep CloudFront Functions small (10 KB limit).
 const squeeze = (code: string) => code.split('\n').filter((line) => !/^\s*\/\//.test(line))
@@ -588,6 +593,32 @@ export class TrafficMonitorStack extends Stack {
     });
 
     const functionUrl = dashboardHandler.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.AWS_IAM });
+    const tenantId = ssm.StringParameter.valueForStringParameter(this, TENANT_PARAMETER);
+    const audience = ssm.StringParameter.valueForStringParameter(this, '/dliu/api-app-id');
+    const httpApi = new apigateway.HttpApi(this, 'MicrosoftApi', {
+      description: 'Read-only Traffic dashboard API for Microsoft delegated tokens',
+    });
+    const authorizer = new authorizers.HttpJwtAuthorizer('MicrosoftJwt',
+      Fn.join('', ['https://login.microsoftonline.com/', tenantId, '/v2.0']), { jwtAudience: [audience] });
+    const integration = new integrations.HttpLambdaIntegration('TrafficApi', dashboardHandler);
+    for (const route of API_ROUTES) {
+      httpApi.addRoutes({
+        path: route,
+        methods: [apigateway.HttpMethod.GET],
+        integration,
+        authorizer,
+        authorizationScopes: ['traffic.read'],
+      });
+    }
+    (httpApi.defaultStage!.node.defaultChild as apigateway.CfnStage).defaultRouteSettings = {
+      throttlingRateLimit: 2,
+      throttlingBurstLimit: 5,
+    };
+    dashboardHandler.addEnvironment('API_GATEWAY_ID', httpApi.apiId);
+    dashboardHandler.addEnvironment('API_TENANT_ID', tenantId);
+    dashboardHandler.addEnvironment('API_AUDIENCE', audience);
+    dashboardHandler.addEnvironment('API_CLIENT_ID', audience);
+    new CfnOutput(this, 'MicrosoftApiUrl', { value: httpApi.apiEndpoint });
 
     const siteBucket = new s3.Bucket(this, 'DashboardBucket', {
       blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,

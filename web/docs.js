@@ -4,6 +4,7 @@ import './docs-bot-detection.js';
 import './docs-cost.js';
 import './docs-security.js';
 import './docs-health.js';
+import './docs-api.js';
 
 const TITLES = {
   architecture: t('架构', 'Architecture'),
@@ -11,6 +12,7 @@ const TITLES = {
   cost: t('成本', 'Cost'),
   security: t('安全', 'Security'),
   health: t('健康', 'Health'),
+  api: t('API', 'API'),
 };
 const TABS = Object.keys(TITLES);
 

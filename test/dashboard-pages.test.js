@@ -16,11 +16,12 @@ describe('dashboard-pages CloudFront function', () => {
     ['/bots', '/bots.html'],
     ['/abuse-check', '/abuse-check.html'],
     ['/docs/health.md', '/docs-health.md'],
+    ['/docs/api.md', '/docs-api.md'],
   ])('maps %s to %s', (uri, expected) => {
     expect(uriFor(uri)).toBe(expected);
   });
 
-  test.each(['/', '/docs.html', '/about.html', '/docs/api', '/docss', '/home.js', '/ips', '/pages', '/api/me', '/auth/login', '/abouts', '/constructor', '/__proto__'])('leaves %s alone', (uri) => {
+  test.each(['/', '/docs.html', '/about.html', '/docss', '/home.js', '/ips', '/pages', '/api/me', '/auth/login', '/abouts', '/constructor', '/__proto__'])('leaves %s alone', (uri) => {
     expect(uriFor(uri)).toBe(uri);
   });
 
@@ -32,6 +33,8 @@ describe('dashboard-pages CloudFront function', () => {
     ['/security/', '/docs#security'],
     ['/docs/health', '/docs#health'],
     ['/docs/health/', '/docs#health'],
+    ['/docs/api', '/docs#api'],
+    ['/docs/api/', '/docs#api'],
   ])('redirects the old %s to %s', (uri, location) => {
     const response = handler({ request: { uri } });
     expect(response.statusCode).toBe(301);

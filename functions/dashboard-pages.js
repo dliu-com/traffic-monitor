@@ -3,8 +3,8 @@
 // /visitor?visitor=x -> /visitor.html, /page?site=x&path=/y -> /page.html, /bots -> /bots.html,
 // /abuse-check -> /abuse-check.html, /docs/health.md -> /docs-health.md.
 // The old docs pages (/about, /detect-bot, /cost, /security, /docs/health) redirect to their tab on /docs.
-var PAGES = { '/docs': '/docs.html', '/docs/health.md': '/docs-health.md', '/bots': '/bots.html', '/abuse-check': '/abuse-check.html', '/site': '/site.html', '/ip': '/ip.html', '/visitor': '/visitor.html', '/page': '/page.html' };
-var MOVED = { '/about': '/docs', '/detect-bot': '/docs#bot-detection', '/cost': '/docs#cost', '/security': '/docs#security', '/docs/health': '/docs#health' };
+var PAGES = { '/docs': '/docs.html', '/docs/health.md': '/docs-health.md', '/docs/api.md': '/docs-api.md', '/bots': '/bots.html', '/abuse-check': '/abuse-check.html', '/site': '/site.html', '/ip': '/ip.html', '/visitor': '/visitor.html', '/page': '/page.html' };
+var MOVED = { '/about': '/docs', '/detect-bot': '/docs#bot-detection', '/cost': '/docs#cost', '/security': '/docs#security', '/docs/health': '/docs#health', '/docs/api': '/docs#api' };
 
 function handler(event) {
   var request = event.request;

@@ -38,10 +38,15 @@ Central traffic monitoring for the `*.dliu.com` sites (S3/Lambda behind CloudFro
   - The period (1h, 12h, 24h, 7d, 30d, 90d, 1y, or a custom `YYYY-MM-DD HH:MM` period in local time, sent as UTC) is kept in the URL, so links can be shared and reloaded.
   - Every widget loads on its own (`/api/overview`, `/api/page`, `/api/ip` and `/api/visitor` take `part=`), with a spinner until its data arrives.
   - Tables are paged and searched in Athena through `/api/list`, so only the rows on screen are downloaded (at most 100 per call).
+- **Agent API** – `https://j6svfudbwk.execute-api.eu-west-1.amazonaws.com` (also `MicrosoftApiUrl` in `make outputs`) exposes all
+  dashboard read routes to assigned `api.access` operators with `traffic.read`. Obtain a new token from
+  [auth.dliu.com](https://auth.dliu.com/); no website cookie fallback, custom SQL, writes or job starts.
+  Exact upload/read contracts and parameters: [API guide](https://traffic.dliu.com/docs/api.md).
 - **Docs** – `https://traffic.dliu.com/docs`, public, one page with tabs like the other dliu.com apps:
   Architecture `#architecture` (diagrams of the architecture and sign-in flow), Bot detection
   `#bot-detection` (the bot rules and checks), Cost `#cost` (the monthly bill and the cost per page load) Security `#security` (threat model, live penetration-test results
-  and accepted risks) and Health `#health` (how status.dliu.com tests the site, in plain words, numbers, flows and a chart). The old `/about`, `/detect-bot`, `/cost` and `/security` URLs redirect (301) to their tab.
+  and accepted risks), Health `#health` (how status.dliu.com tests the site, in plain words, numbers, flows and a chart),
+  and API `#api` (separate anonymous collection and private agent reads). The old `/about`, `/detect-bot`, `/cost` and `/security` URLs redirect (301) to their tab.
 - **Chinese / English** – every page, the docs and the sign-in error page have the shared 中文 | English switch.
 
 ```
@@ -89,6 +94,18 @@ Microsoft 365 Business Basic (Entra ID Free) is sufficient. Using an admin accou
 
 No secrets live in this repository. Besides verifying the Microsoft ID token (signature, tenant, audience, nonce, expiry), the dashboard only checks that the account's email is in the site's domain (`@dliu.com`, from the `MainDomain` export).
 Renew the client secret before it expires and re-run `make set-secrets`.
+
+The **managed agent API is a separate access grant**, not this website registration.
+It uses shared SSM `/dliu/api-app-id` and `/dliu/entra-tenant-id`, an Admin-only delegated
+`traffic.read` permission (enabled and admin-consented in the shared dliu API app),
+and the shared assigned-user role `api.access`. Auth's scope list must include
+`traffic.read`; existing token exports must be replaced. API Gateway validates JWTs;
+Lambda checks the trusted gateway, approved client, identity, role and scope before
+reusing the dashboard reads, without loading the website client secret.
+Only intended API operators should receive the role: it grants owner-level private
+Traffic reads across all sites, not per-site sharing. GET routes are explicitly
+enumerated in `lambda/dashboard/api-routes.json`; the gateway throttles at 2 requests/s
+with burst 5, and exposes neither `/api/bots/run` nor a permissive default route.
 
 ## Adding a site
 

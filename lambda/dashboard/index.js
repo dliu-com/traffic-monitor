@@ -7,6 +7,8 @@ const { loadHosting } = require('./hosting');
 const { STATUS_KEY, isRunning, readStatus } = require('./bots');
 const { readRuns, reputationQueries, summarize } = require('./abuse');
 const { runHealth, healthResponse } = require('./health');
+const apiAccess = require('./api-access');
+const API_ROUTES = require('./api-routes.json');
 const { BadRequest, PAGE_MAX, botQueries, ipQueries, listQuery, overviewQueries, pageQueries, parseFilters, settings, videoAudienceQuery, visitorQueries } = require('./queries');
 
 const SECURITY_HEADERS = {
@@ -105,6 +107,10 @@ function createHandler(deps = {}) {
   return async function handler(event) {
     const method = (event.requestContext && event.requestContext.http && event.requestContext.http.method) || 'GET';
     const path = event.rawPath || '/';
+    const context = event.requestContext;
+    const managedApi = Boolean(context && ((context.authorizer && context.authorizer.jwt) ||
+      (context.apiId && (context.apiId === process.env.API_GATEWAY_ID || context.routeKey !== '$default'))));
+    if (managedApi && (method !== 'GET' || !API_ROUTES.includes(path))) return json(404, { error: 'Not found' });
     // status.dliu.com's health check: answered before anything reads cookies, headers or the query string.
     if (path === '/health') {
       if (method !== 'GET' && method !== 'HEAD') return json(405, { error: 'Method not allowed' });
@@ -116,7 +122,7 @@ function createHandler(deps = {}) {
     if (botRun ? method !== 'POST' : method !== 'GET') return json(405, { error: 'Method not allowed' });
 
     try {
-      const config = await getConfig();
+      const config = managedApi ? null : await getConfig();
 
       if (path === '/auth/login') {
         const login = auth.startLogin(config, siteUrl, clock());
@@ -129,7 +135,8 @@ function createHandler(deps = {}) {
       if (path === '/auth/logout') return redirect('/', auth.logoutCookies());
 
       if (!path.startsWith('/api/')) return json(404, { error: 'Not found' });
-      const session = auth.getSession(event, config, clock());
+      const session = managedApi ? apiAccess.authorize(event) : auth.getSession(event, config, clock());
+      if (session && session.status) return json(session.status, { error: session.error });
       if (!session) return json(401, { error: 'Not signed in' });
 
       if (botRun) {

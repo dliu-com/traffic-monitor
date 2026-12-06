@@ -33,6 +33,26 @@ test('exports the log bucket and visitor function for the sites', () => {
   template.hasOutput('TrafficVisitorFunctionArn', { Export: { Name: 'TrafficVisitorFunctionArn' } });
 });
 
+test('agent API exposes only enumerated GET routes with traffic.read JWT authorization and throttling', () => {
+  const routes: string[] = require('../lambda/dashboard/api-routes.json');
+  const resources = Object.values(template.findResources('AWS::ApiGatewayV2::Route'));
+  expect(resources).toHaveLength(routes.length);
+  for (const route of routes) template.hasResourceProperties('AWS::ApiGatewayV2::Route', {
+    RouteKey: `GET ${route}`, AuthorizationType: 'JWT', AuthorizationScopes: ['traffic.read'],
+  });
+  template.hasResourceProperties('AWS::ApiGatewayV2::Authorizer', {
+    AuthorizerType: 'JWT', IdentitySource: ['$request.header.Authorization'],
+    JwtConfiguration: Match.objectLike({
+      Audience: [{ Ref: Match.anyValue() }],
+      Issuer: { 'Fn::Join': ['', ['https://login.microsoftonline.com/', { Ref: Match.anyValue() }, '/v2.0']] },
+    }),
+  });
+  template.hasResourceProperties('AWS::ApiGatewayV2::Stage', {
+    DefaultRouteSettings: { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 5 },
+  });
+  template.hasOutput('MicrosoftApiUrl', {});
+});
+
 test('shares an origin request policy that adds only the viewer city', () => {
   template.hasOutput('TrafficGeoOriginRequestPolicyId', { Export: { Name: 'TrafficGeoOriginRequestPolicyId' } });
   template.hasResourceProperties('AWS::CloudFront::OriginRequestPolicy', {

@@ -64,6 +64,7 @@ root.append(tiers({
       nodes: [
         { icon: 'cloudfront', title: 'traffic.dliu.com', text: t('静态页面来自 S3；/api 和 /auth 转发到 Lambda', 'Static pages from S3; /api and /auth go to Lambda') },
         { icon: 'lambda', title: t('仪表板 Lambda', 'Dashboard Lambda'), text: t('Microsoft 登录和 Athena 查询', 'Microsoft sign-in and Athena queries') },
+        { icon: 'entra', title: t('AI 只读 API', 'AI read-only API'), text: t('独立 API Gateway 验证 auth.dliu.com 导出的 Microsoft 令牌；复用相同查询，不启动任务', 'Separate API Gateway validates Microsoft tokens exported from auth.dliu.com; reuses the same queries, never starts jobs') },
         { icon: 'athena', title: 'Athena', text: t('用 SQL 查询日志，只读取所选的网站和日期', 'SQL over the logs, reading only the chosen sites and days') },
       ],
     },

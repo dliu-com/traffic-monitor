@@ -12,7 +12,7 @@ const DL_ICON = 'https://files.dliu.com/dliu.com/favicon.png';
 const APP_PAGES = ['index', 'site', 'page', 'visitor', 'ip', 'bots', 'abuse-check'];
 const DOCS_PAGES = ['docs'];
 // health is the Health tab, written into docs.html by scripts/health-docs.js (its own checks are in health.test.js).
-const DOCS_TABS = ['architecture', 'bot-detection', 'cost', 'security', 'health'];
+const DOCS_TABS = ['architecture', 'bot-detection', 'cost', 'security', 'health', 'api'];
 const ALL_PAGES = [...APP_PAGES, ...DOCS_PAGES];
 // The shared docs tab names (https://files.dliu.com/dliu.com/README.md), in Chinese and English.
 const TAB_NAMES = {
@@ -21,6 +21,7 @@ const TAB_NAMES = {
   cost: ['成本', 'Cost'],
   security: ['安全', 'Security'],
   health: ['健康', 'Health'],
+  api: ['API', 'API'],
 };
 
 test('the web folder has exactly these pages', () => {

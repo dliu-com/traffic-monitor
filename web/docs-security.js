@@ -14,6 +14,7 @@ const LOW = { text: t('低', 'Low'), className: 'risk-low' };
 const MEDIUM = { text: t('中', 'Medium'), className: 'risk-medium' };
 
 root.append(callout('shield', t('2026 年 11 月 3 日完成第二次更深入的审查：威胁模型、351 项可重复运行的线上检查和逐行代码审查。发现两个中危问题，均已于当天修复或加上提醒；没有任何数据泄露。第一次审查于 2026 年 10 月 9 日完成。', 'A second, deeper review on 3 November 2026: threat model, 351 rerunnable live checks and a line-by-line code review. Two medium findings were fixed or alerted on the same day; no data was exposed. The first review was on 9 October 2026.')));
+root.append(callout('lock', t('新增的 AI 只读 API 是独立授权边界，不属于上述历史审查：API Gateway 验证 Microsoft 令牌，Lambda 要求指定网关、共享客户端、api.access 角色和 traffic.read 权限。已分配的代理可读取所有私人仪表板数据，但不能修改数据或启动机器人检查；被盗令牌也具有这些读取权限，直到过期。网站登录 Cookie 和匿名上报接口不能代替该授权。', 'The new AI read-only API is a separate authorization boundary, not covered by the historical review above: API Gateway validates Microsoft tokens and Lambda requires the configured gateway, shared client, api.access role and traffic.read scope. Assigned agents can read all private dashboard data, but cannot change data or start bot checks; a stolen valid token has that read access until expiry. Website cookies and anonymous collection cannot substitute for this authorization.')));
 
 root.append(tiers({
   title: t('信任边界', 'Trust boundaries'),
@@ -35,7 +36,7 @@ root.append(tiers({
     {
       label: t('仪表板 Lambda', 'Dashboard Lambda'), badge: 'API', tone: 'app', link: t('由 CloudFront 签名（IAM）', 'signed by CloudFront (IAM)'),
       nodes: [
-        { icon: 'lock', title: t('会话检查', 'Session check'), text: t('每个 /api 调用都需要有效的已签名会话 Cookie', 'Every /api call needs a valid signed session cookie') },
+        { icon: 'lock', title: t('会话或受信任的令牌检查', 'Session or trusted-token check'), text: t('网站使用已签名会话；独立托管 API 使用 Microsoft JWT、角色和权限，无 Cookie 回退', 'Website uses signed sessions; the separate managed API uses Microsoft JWT, role and scope, with no cookie fallback') },
         { icon: 'filter', title: t('输入允许列表', 'Input allowlists'), text: t('网站、时段、日期、时间、国家、访客 ID、IP 和搜索文本都会在构建任何 SQL 之前经过校验', 'Sites, ranges, dates, times, countries, visitor IDs, IPs and search text are validated before any SQL is built') },
       ],
     },

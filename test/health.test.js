@@ -208,7 +208,7 @@ describe('/docs#health, the /docs/health redirect and /docs/health.md', () => {
   });
 
   test('the Health tab sits next to the other /docs tabs and loads its script', () => {
-    expect(html).toContain('<a href="#security" data-tab="security" data-zh="安全">Security</a>\n      <a href="#health" data-tab="health" data-zh="健康">Health</a>\n    </nav>');
+    expect(html).toContain('<a href="#security" data-tab="security" data-zh="安全">Security</a>\n      <a href="#health" data-tab="health" data-zh="健康">Health</a>');
     expect(html).not.toMatch(/href="\/docs\/health"/);
     expect(read('web/docs.js')).toContain("import './docs-health.js';");
     expect(read('web/docs.js')).toContain("health: t('健康', 'Health'),");

@@ -1,0 +1,13 @@
+[
+  "/api/me",
+  "/api/networks",
+  "/api/overview",
+  "/api/list",
+  "/api/ip",
+  "/api/visitor",
+  "/api/page",
+  "/api/video-audience",
+  "/api/bot-records",
+  "/api/bots",
+  "/api/abuse"
+]
