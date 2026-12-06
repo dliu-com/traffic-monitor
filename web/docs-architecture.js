@@ -68,7 +68,7 @@ root.append(tiers({
       ],
     },
   ],
-  note: t('各网站只需挂上共享函数；它们的 CloudFront 日志投递由监控系统配置（标准日志 v2，创建在 us-east-1）。网站从不调用监控系统，因此监控系统永远不会拖慢网站，也不会导致网站下线。', 'The sites only attach the shared function; the monitor sets up their CloudFront log delivery (standard logging v2, created in us-east-1). The sites never call the monitor, so it can never slow a site down or take it offline.'),
+  note: t('各网站只需挂上共享函数；它们的 CloudFront 日志投递由监控系统配置（标准日志 v2，创建在 us-east-1）。页面和播放器的报告都是异步发送的；监控系统不可用时，不会阻止网站或视频播放。', 'The sites only attach the shared function; the monitor sets up their CloudFront log delivery (standard logging v2, created in us-east-1). Page and player reports are sent asynchronously; if the monitor is unavailable, the sites and video playback keep working.'),
 }));
 
 root.append(flow({
@@ -84,6 +84,10 @@ root.append(flow({
   ],
   note: t('经 CloudFront 转发到 Lambda 的请求（例如围棋网站的 API）与静态文件一样会被记录。', 'Requests that go to a Lambda behind CloudFront, such as the Weiqi API, are logged the same way as static files.'),
 }));
+
+section(t('视频观众估算', 'Video audience estimates'),
+  t('video.dliu.com 的观看页播放器和第三方嵌入播放器在实际播放时，向 /t/v 发送累计观看秒数及来源（观看页或嵌入）。播放器不把暂停、缓冲或跳转时间算入观看时长。报表按随机播放会话 ID 去重：一次会话归入保留期内最早收到的报告所在的日期范围，只累计同一范围内收到的最新报告，避免相邻范围重复计算。', 'The player on video.dliu.com watch pages and third-party embeds sends cumulative watch seconds and its source (watch page or embed) to /t/v during actual playback. Paused, buffering and seek time is not counted. Reports are deduplicated by a random playback-session ID: a session belongs to the date range containing its earliest observed report within retention, and only its latest report in that same range contributes, so adjacent ranges do not count it twice.'),
+  t('报告使用现有的 CloudFront 事件日志和 Athena 表，不创建独立数据库；不读取访客 ID 或 Cookie。视频页面上的观众面板和 API 仅限已登录用户，且只显示按视频和来源汇总的播放量与时长。若首条播放报告丢失，会把该会话最早收到的报告作为估算开始，并在“估算开始”列计数；会话按保留期内最早收到的报告归入一个日期范围，避免跨午夜重复计数。CloudFront 的标准事件日志仍包含请求 IP 和 User-Agent，并沿用现有保留期限。数据由客户端报告，可被伪造或篡改，不适合计费。', 'Reports use the existing CloudFront event logs and Athena table; no separate database is created, and no visitor ID or cookie is read. The audience panel and API on the Video site dashboard are signed-in only and show aggregates by video and source. If the first play report is lost, the earliest received report estimates the start and is counted in the Estimated starts column. A session is attributed to the date range of its earliest observed report within retention, preventing duplicate counts across midnight. Standard CloudFront event logs still contain request IP and user agent, with the existing retention. These are client-reported values that can be forged or altered, not billing data.'));
 
 section(t('记录哪些内容', 'What is recorded'));
 list([

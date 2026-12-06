@@ -1,4 +1,4 @@
-const { BadRequest, base, botQueries, ipQueries, layout, listQuery, overviewQueries, pageQueries, parseFilters, visitorQueries } = require('../lambda/dashboard/queries');
+const { BadRequest, base, botQueries, ipQueries, layout, listQuery, overviewQueries, pageQueries, parseFilters, videoAudienceQuery, visitorQueries } = require('../lambda/dashboard/queries');
 const { createHandler } = require('../lambda/dashboard');
 const auth = require('../lambda/dashboard/auth');
 
@@ -106,6 +106,22 @@ describe('sql', () => {
     expect(queries.timeseries).toContain("date_trunc('hour', ts)");
     expect(queries.site_series).toMatch(/GROUP BY 1, 2/);
     expect(queries.sites).toContain('AS last_visit');
+  });
+
+  test('video reports deduplicate by earliest observed session report and flag missing start reports', () => {
+    const window = parseFilters({ from: '2026-11-08T12:30Z', to: '2026-11-09T12:30Z' }, NOW, env);
+    const sql = videoAudienceQuery(window, env);
+    expect(sql).toContain(`FROM "traffic"."page_events"`);
+    expect(sql).toContain("AND cs_uri_stem = '/t/v' AND log_data LIKE '2.%'");
+    expect(sql).toContain("dt BETWEEN '2025/10/09' AND '2026/11/09'");
+    expect(sql).toContain("WHERE first_seen >= from_iso8601_timestamp('2026-11-08T12:30:00Z') AND first_seen < from_iso8601_timestamp('2026-11-09T12:30:00Z') AND date(first_seen) BETWEEN DATE '2026-11-08' AND DATE '2026-11-09'");
+    expect(sql).toContain('min(ts) AS first_seen');
+    expect(sql).toContain('min_by(seq, ts) AS first_seq');
+    expect(sql).toContain('row_number() OVER (PARTITION BY video_id, sid ORDER BY seq DESC, ts DESC)');
+    expect(sql).toContain('GROUP BY starts.video_id, starts.source');
+    expect(sql).toContain('count_if(starts.first_seq > 1) AS estimated_plays');
+    expect(sql).toContain('sum(ranked.seconds) AS watch_seconds');
+    expect(sql).not.toMatch(/c_ip|cs_user_agent|cookie|visitor_id/i);
   });
 
   test('visitor id is the cookie, or the logged id once the browser sent it back', () => {
@@ -525,6 +541,7 @@ describe('handler', () => {
 
   test('api requires a session', async () => {
     expect((await request('/api/overview')).statusCode).toBe(401);
+    expect((await request('/api/video-audience')).statusCode).toBe(401);
     expect((await request('/api/me', { cookies: [`${auth.SESSION_COOKIE}=forged.value`] })).statusCode).toBe(401);
   });
 
@@ -540,6 +557,17 @@ describe('handler', () => {
     expect(response.statusCode).toBe(200);
     expect(queries).toHaveLength(4);
     expect(JSON.parse(response.body).summary).toEqual([{ n: '1' }]);
+  });
+
+  test('video audience is signed-in only and aggregates the selected window', async () => {
+    queries.length = 0;
+    const response = await request('/api/video-audience', { ...signedIn, queryStringParameters: { from: '2026-11-08T12:30Z', to: '2026-11-09T12:30Z' } });
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body)).toMatchObject({ rows: [{ n: '1' }], filters: { unit: 'hour' } });
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toContain("cs_uri_stem = '/t/v'");
+    expect(queries[0]).toContain("WHERE first_seen >= from_iso8601_timestamp('2026-11-08T12:30:00Z')");
+    expect((await request('/api/video-audience', { ...signedIn, queryStringParameters: { range: '1y' } })).statusCode).toBe(400);
   });
 
   test('ip view runs its queries across all sites', async () => {

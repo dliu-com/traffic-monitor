@@ -1,7 +1,7 @@
 import {
   $, botsNote, botToggle, buckets, card, chart, countriesTable, countryName, countryNote, countrySelect, countryShort,
-  el, filters, fmt, formatTime, ipLink, isBot, kpis, pageDetailsLink, pagedTable, pageLink, part, periodBar,
-  periodText, series, setStatus, siteName, start, state, uaColumns, updatedNote, widget,
+  api, el, filters, fmt, formatTime, ipLink, isBot, kpis, pageDetailsLink, pagedTable, pageLink, part, periodBar,
+  periodText, series, setStatus, siteName, start, state, staticTable, uaColumns, updatedNote, widget,
 } from './dash.js';
 import { t } from './i18n.js';
 
@@ -22,6 +22,30 @@ const kpiBox = el('div', { class: 'kpi-box' });
 const overTime = card(t('访问趋势', 'Visits over time'));
 
 const pagesCard = card(t('热门页面', 'Top pages'));
+const videoAudienceCard = card(t('视频观众估算', 'Video audience estimates'), {
+  subtitle: t('按播放会话及来源汇总。若首条报告未送达，会以最早收到的报告估算开始。客户端估算，不可防篡改，不适用于计费。', 'By playback session and source. If the first report is lost, the earliest received report estimates the start. Client-reported estimates; not tamper-proof or for billing.'),
+  className: 'private-only',
+});
+const watchDuration = (value) => {
+  const seconds = Math.max(0, Number(value) || 0);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const rest = Math.floor(seconds % 60);
+  return hours ? `${hours}h ${minutes}m` : minutes ? `${minutes}m ${rest}s` : `${rest}s`;
+};
+const audienceRows = staticTable({
+  empty: t('此时段没有视频播放数据', 'No video plays in this period'),
+  columns: [
+    { label: t('视频 ID', 'Video ID'), value: (r) => r.video_id, cls: 'wrap' },
+    { label: t('来源', 'Source'), value: (r) => (r.source === 'embed' ? t('嵌入', 'Embed') : t('观看页', 'Watch page')) },
+    { label: t('播放次数', 'Plays'), value: (r) => fmt(r.plays), cls: 'dl-num' },
+    { label: t('估算开始', 'Estimated starts'), value: (r) => fmt(r.estimated_plays), cls: 'dl-num' },
+    { label: t('观看时长', 'Watch time'), value: (r) => watchDuration(r.watch_seconds), cls: 'dl-num' },
+    { label: t('平均每次', 'Average per play'), value: (r) => watchDuration(r.average_watch_seconds), cls: 'dl-num' },
+  ],
+});
+videoAudienceCard.body.append(audienceRows.node);
+const loadVideoAudience = widget(videoAudienceCard.node, () => api(`/api/video-audience?${new URLSearchParams(filters())}`), ({ rows }) => audienceRows.set(rows));
 const scope = () => ({ site, ...filters() });
 const countryCard = card(t('国家/地区', 'Countries'), { subtitle: t('点击可筛选', 'click one to filter') });
 const countries = countriesTable(scope);
@@ -116,6 +140,7 @@ page.append(
   kpiBox,
   el('div', { class: 'grid grid-chart' }, [overTime.node, countryCard.node]),
   el('div', { class: 'grid grid-pair private-only' }, [pagesCard.node, refCard.node]),
+  ...(site === 'video' ? [videoAudienceCard.node] : []),
   ipCard.node,
   logCard.node,
 );
@@ -158,6 +183,9 @@ function load() {
   loadChart();
   countries.load();
   if (!state.public) for (const table of [pages, referrers, ips, log]) table.load();
+  if (!state.public && site === 'video') {
+    loadVideoAudience();
+  }
 }
 
 start(async () => {

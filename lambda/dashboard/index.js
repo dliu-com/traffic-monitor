@@ -7,7 +7,7 @@ const { loadHosting } = require('./hosting');
 const { STATUS_KEY, isRunning, readStatus } = require('./bots');
 const { readRuns, reputationQueries, summarize } = require('./abuse');
 const { runHealth, healthResponse } = require('./health');
-const { BadRequest, PAGE_MAX, botQueries, ipQueries, listQuery, overviewQueries, pageQueries, parseFilters, settings, visitorQueries } = require('./queries');
+const { BadRequest, PAGE_MAX, botQueries, ipQueries, listQuery, overviewQueries, pageQueries, parseFilters, settings, videoAudienceQuery, visitorQueries } = require('./queries');
 
 const SECURITY_HEADERS = {
   'cache-control': 'no-store',
@@ -152,6 +152,11 @@ function createHandler(deps = {}) {
       if (path === '/api/me') return json(200, { user: session.user, name: session.name, sites: settings().siteHosts });
       // Network names for the Browser column; the browser keeps them for an hour (they change weekly).
       if (path === '/api/networks') return json(200, { networks: await hosting() }, undefined, { 'cache-control': 'private, max-age=3600' });
+      if (path === '/api/video-audience') {
+        const filters = parseFilters(params, clock());
+        const rows = await query(videoAudienceQuery(filters), { maxRows: 1000 });
+        return json(200, { filters, rows });
+      }
       if (path === '/api/overview' || path === '/api/ip' || path === '/api/visitor' || path === '/api/page' || path === '/api/bot-records') {
         const everySite = path === '/api/ip' || path === '/api/visitor';
         const filters = parseFilters(everySite ? { ...params, site: 'all' } : path === '/api/bot-records' ? { ...params, bots: 'only' } : params, clock());

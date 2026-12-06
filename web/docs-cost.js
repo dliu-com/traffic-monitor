@@ -20,7 +20,7 @@ root.append(stats([
 ]));
 
 add('h2', t('每月账单', 'Monthly bill'));
-add('p', t('无人使用仪表板时监控系统的费用：记录每个网站的每次请求、每日任务，以及游客读取的文件。', 'What the monitor costs with nobody using the dashboard: recording every request to every site, the daily jobs and the files guests read.'));
+add('p', t('无人使用仪表板、且不含视频播放上报时的基础费用：记录每个网站的每次请求、每日任务，以及游客读取的文件。视频播放器上报产生的用量另计。', 'Baseline cost with no dashboard use and excluding video playback reports: recording every request to every site, the daily jobs and the files guests read. Video player reports add usage-based cost.'));
 root.append(table([t('组成部分', 'Part'), t('计费方式', 'How it is billed'), t('一般月份', 'Typical month')], [
   [t('S3 请求', 'S3 requests'), t('每月约 11,000 个日志文件（每天约 350 个）；每个文件写入、读取、归档和删除各一次（每 1,000 次写入 $0.005）', 'About 11,000 log files a month (about 350 a day); each is written, read, filed and deleted once ($0.005 per 1,000 writes)'), num('≈ $0.11')],
   [t('公开统计', 'Public statistics'), t('每天 02:00 UTC 运行三次 Athena 查询，生成游客看到的 7、30 和 90 天总计', 'Three Athena queries a day, at 02:00 UTC, write the 7, 30 and 90-day totals guests see'), num('≈ $0.08')],
@@ -31,6 +31,7 @@ root.append(table([t('组成部分', 'Part'), t('计费方式', 'How it is bille
   [t('CloudFront 日志投递（标准日志 v2）', 'CloudFront log delivery (standard logging v2)'), t('投递到 S3 的日志每 GB $0.25；按目前的流量每月只有几 MB', '$0.25 per GB of log lines delivered to S3; a few MB a month at this traffic'), num('< $0.01')],
   [t('访客 ID 函数', 'Visitor ID function'), t('每百万次网站请求 $0.10', '$0.10 per million site requests'), num('< $0.01')],
   [t('页面脚本（加载它的网站）', 'Page script (sites that load it)'), t('由 CloudFront Function 提供并记录（每百万次 $0.10）；每次浏览最多 8 条小型上报，以 JSON 行记录', 'Served and logged by a CloudFront Function ($0.10 per million); up to 8 small reports per page view, logged as JSON lines'), num('< $0.01')],
+  [t('视频播放上报', 'Video playback reports'), t('播放期间约每 15 秒一条，暂停、结束或离开页面时另发；CloudFront Function 每百万次 $0.10，日志每 GB $0.25，费用随播放时长和播放次数变化', 'About one every 15 seconds during playback, plus on pause, end or page exit; CloudFront Function costs $0.10 per million and log delivery $0.25 per GB, varying with viewing time and plays'), num(t('随播放量变化', 'Variable with viewing'))],
   [t('分区器 Lambda', 'Partitioner Lambda'), t('每个日志文件一次短调用', 'One short call per log file'), num(t('$0（免费套餐）', '$0 (free tier)'))],
   ['AbuseIPDB', t('免费套餐，每天最多 1,000 次查询', 'Free plan, up to 1,000 lookups a day'), num('$0')],
   [t('仪表板 Lambda、CloudFront、Glue、SSM', 'Dashboard Lambda, CloudFront, Glue, SSM'), t('按请求计费，或在此规模下免费', 'Per request, or free at this size'), num('$0')],
@@ -68,7 +69,7 @@ root.append(flow({
   ],
 }));
 
-add('p', t('价格按 2026 年 10 月 eu-west-1（爱尔兰）及 us-east-1 日志投递的标准计算。文件数量是在线上日志存储桶中实测的。不使用仪表板时，监控系统每年约 $3.10。费用随流量增长：每个网站每个繁忙的 5 分钟时段大约多一个日志文件，每多 1 GB 日志 $0.25，每多一百万次请求 $0.10。', 'Prices are for eu-west-1 (Ireland) and us-east-1 log delivery in October 2026. File counts were measured on the live log bucket. Without dashboard use the monitor costs about $3.10 a year. Costs grow with traffic: roughly one extra log file per site per busy 5-minute period, $0.25 per extra GB of logs and $0.10 per million requests.'), 'dg-note');
+add('p', t('价格按 2026 年 10 月 eu-west-1（爱尔兰）及 us-east-1 日志投递的标准计算。文件数量是在线上日志存储桶中实测的。不使用仪表板且没有视频播放上报时，监控系统每年约 $3.10。费用随流量增长：每个网站每个繁忙的 5 分钟时段大约多一个日志文件，每多 1 GB 日志 $0.25，每多一百万次请求 $0.10；视频播放上报另按每百万条 $0.10 的 CloudFront Function 调用计费。', 'Prices are for eu-west-1 (Ireland) and us-east-1 log delivery in October 2026. File counts were measured on the live log bucket. Without dashboard use and excluding video playback reports, the monitor costs about $3.10 a year. Costs grow with traffic: roughly one extra log file per site per busy 5-minute period, $0.25 per extra GB of logs and $0.10 per million requests; video playback reports add $0.10 per million CloudFront Function invocations.'), 'dg-note');
 
 const footer = document.createElement('p');
 footer.className = 'source';

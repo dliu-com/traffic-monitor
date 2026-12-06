@@ -132,6 +132,16 @@ test('the Architecture tab starts with the shared link to the source code', () =
   expect(docs).toContain('<link rel="stylesheet" href="https://files.dliu.com/dliu.com/ui/v1/dl-docs.css">');
 });
 
+test('video audience is rendered only in the signed-in video site dashboard', () => {
+  const site = read('web/site.js');
+  expect(site).toContain("className: 'private-only'");
+  expect(site).toContain("site === 'video' ? [videoAudienceCard.node] : []");
+  expect(site).toContain('if (!state.public && site === \'video\')');
+  expect(site).toContain('/api/video-audience?');
+  expect(site).toContain('If the first report is lost, the earliest received report estimates the start.');
+  expect(site).toContain("label: t('估算开始', 'Estimated starts')");
+});
+
 test('docs.js loads every section and switches tabs by the URL hash', () => {
   const docs = read('web/docs.js');
   for (const tab of DOCS_TABS) {

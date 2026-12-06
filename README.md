@@ -206,6 +206,25 @@ Not cleared automatically, and why:
   CloudWatch metric; `cloudwatch:GetMetricStatistics` has no resource-level permissions, so it is granted on `*`) and
   `bot-check` (`bots/status.json` plus HeadObject `hosting/asns.json`). No S3 LIST, Athena or AbuseIPDB.
 
+## Video audience analytics
+
+The video player reports playback from watch pages and embeds to `POST https://traffic.dliu.com/t/v` as query
+parameters: `h=video.dliu.com`, `v=<video-id>`, `sid=<32 lowercase hex chars>`, `n=<sequence 1..999999>`,
+`s=<cumulative actual playback seconds 0..86400>`, and `src=watch|embed`. A new random `sid` is used per loaded
+player; the first report is sent on the first actual `playing` transition as `n=1,s=0`, followed by cumulative
+reports about every 15 seconds and on pause/end/hidden/pagehide. The video player, not the collector, measures elapsed
+playback and excludes pause, buffering and seek jumps.
+
+The collector validates that the request is a POST from `https://video.dliu.com`, logs a compact event in the
+existing `page_events` CloudFront access-log table, and does not read visitor or sign-in cookies. No separate database
+is used. The signed-in Video site dashboard at `/site?site=video` calls `/api/video-audience`; it aggregates by video
+and source. A session is attributed to the range containing its earliest observed report within retained history;
+watch time is the cumulative value in the last report in that same range, so adjacent ranges never count a session
+twice. If the first (`n=1`) report is lost, the earliest received report estimates the start and is included in the
+dashboard's Estimated starts count. Reports are client-supplied estimates, can be forged or altered, and must not be
+used for billing. Standard CloudFront access logs retain their existing request IP and user-agent fields and one-year
+retention; the dashboard query does not expose those fields.
+
 ## Security tests
 
 Rerunnable live checks against production (results and the threat model: [traffic.dliu.com/docs](https://traffic.dliu.com/docs), Security tab).

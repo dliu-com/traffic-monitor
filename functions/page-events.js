@@ -1,8 +1,11 @@
 // CloudFront Function (cloudfront-js-2.0), viewer-request, on the t/* behavior of the dashboard distribution.
 //   GET /t/s.js  - the page script (page-script.js, inserted at deploy time as __SCRIPT__)
 //   /t/e?...     - a page script report: checked, logged (viewer-request-log-data) and answered with 204
+//   POST /t/v?... - an anonymous video audience report, checked and logged the same way
 // Nothing reaches the origin. A report is logged as
 //   1.<page view>.<report number>.<site>.<dl_vid or empty>.<seconds visible>.<scroll %>.<screen>.<load ms>.<errors>.<hex of the path>
+// A video report is logged as
+//   2.<playback session>.<report number>.<video id>.<source>.<cumulative watch seconds>
 // using only characters CloudFront leaves alone in log fields; anything that fails a check is not logged.
 import cf from 'cloudfront';
 
@@ -70,6 +73,20 @@ function report(request) {
   return ['1', pv, seq, site, vid, secs, scroll, screen, load, errors, pathHex].join('.');
 }
 
+function videoReport(request) {
+  if (request.method !== 'POST') return null;
+  var host = param(request, 'h').toLowerCase();
+  if (host !== 'video.dliu.com' || SITES[host] !== 'video' || !fromSite(request, host)) return null;
+  var video = param(request, 'v');
+  var sid = param(request, 'sid');
+  var seq = int(param(request, 'n'), 999999);
+  var seconds = int(param(request, 's'), 86400);
+  var source = param(request, 'src');
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(video) || !/^[a-f0-9]{32}$/.test(sid)
+    || seq < 1 || seconds < 0 || !/^(watch|embed)$/.test(source)) return null;
+  return ['2', sid, seq, video, source, seconds].join('.');
+}
+
 function handler(event) {
   var request = event.request;
   if (request.uri === '/t/s.js' && (request.method === 'GET' || request.method === 'HEAD')) {
@@ -87,6 +104,11 @@ function handler(event) {
   if (request.uri === '/t/e') {
     var line = report(request);
     if (line) cf.logCustomData(line);
+    return { statusCode: 204, statusDescription: 'No Content', headers: { 'cache-control': { value: 'no-store' } } };
+  }
+  if (request.uri === '/t/v') {
+    var videoLine = videoReport(request);
+    if (videoLine) cf.logCustomData(videoLine);
     return { statusCode: 204, statusDescription: 'No Content', headers: { 'cache-control': { value: 'no-store' } } };
   }
   return { statusCode: 404, statusDescription: 'Not Found', headers: { 'cache-control': { value: 'no-store' } } };

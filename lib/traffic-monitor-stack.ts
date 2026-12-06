@@ -707,9 +707,9 @@ export class TrafficMonitorStack extends Stack {
       code: cloudfront.FunctionCode.fromFile({ filePath: path.join(ROOT, 'functions/dashboard-pages.js') }),
     });
 
-    // The page script and its reports (functions/page-events.js), answered at the edge; nothing reaches the origin.
+    // The page script and its page/video reports (functions/page-events.js), answered at the edge; nothing reaches the origin.
     const pageEventsFunction = new cloudfront.Function(this, 'PageEventsFunction', {
-      comment: 'Serves the page script (/t/s.js) and logs its reports (/t/e)',
+      comment: 'Serves the page script (/t/s.js) and logs page (/t/e) and video (/t/v) reports',
       runtime: cloudfront.FunctionRuntime.JS_2_0,
       code: cloudfront.FunctionCode.fromInline(Fn.join('', pageEventsSource(props.sites).split('__ENDPOINT__')
         .flatMap((part, i) => (i === 0 ? [part] : ['https://', domainName, '/t/e', part])))),
@@ -732,7 +732,7 @@ export class TrafficMonitorStack extends Stack {
         'api/*': { ...lambdaBehavior, allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL },
         'auth/*': lambdaBehavior,
         health: healthBehavior,
-        // The page script and its beacons (sendBeacon POSTs); the function answers every request itself.
+        // The page script and its page/video beacons (sendBeacon POSTs); the function answers every request itself.
         't/*': {
           origin: siteOrigin,
           allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,

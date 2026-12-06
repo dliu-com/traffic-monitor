@@ -497,6 +497,51 @@ FROM x ORDER BY ts DESC LIMIT ${PAGE_MAX}`,
   };
 }
 
+// Client-reported video audience events share the page_events access-log table. A session is attributed to its
+// earliest observed report (even if n=1 was lost); only reports in the selected window contribute watch time, so
+// adjacent windows never count one session twice. Sessions whose earliest observed report has n>1 are estimates.
+function videoAudienceQuery(filters, env = process.env) {
+  const { database, eventsTable } = settings(env);
+  const day = (value) => value.replace(/-/g, '/');
+  const historyStart = day(isoDay(filters.now - 365 * DAY_MS));
+  const window = [`dt BETWEEN '${day(filters.startDay)}' AND '${day(filters.endDay)}'`];
+  if (filters.since) window.push(`ts >= from_iso8601_timestamp('${filters.since.replace(' ', 'T')}Z')`);
+  if (filters.until) window.push(`ts < from_iso8601_timestamp('${filters.until.replace(' ', 'T')}Z')`);
+  return `WITH raw AS (
+  SELECT dt, from_iso8601_timestamp(concat("date", 'T', time, 'Z')) AS ts, split(url_decode(log_data), '.') AS f
+  FROM "${database}"."${eventsTable}"
+  WHERE dt BETWEEN '${historyStart}' AND '${day(filters.endDay)}'
+    AND cs_uri_stem = '/t/v' AND log_data LIKE '2.%'
+), parsed AS (
+  SELECT dt, ts, f[2] AS sid, try_cast(f[3] AS integer) AS seq, f[4] AS video_id,
+    f[5] AS source, try_cast(f[6] AS integer) AS seconds
+  FROM raw
+  WHERE cardinality(f) = 6 AND regexp_like(f[2], '^[a-f0-9]{32}$')
+    AND regexp_like(f[3], '^[1-9][0-9]{0,5}$')
+    AND regexp_like(f[4], '^[A-Za-z0-9_-]{1,80}$')
+    AND regexp_like(f[5], '^(watch|embed)$')
+    AND regexp_like(f[6], '^(0|[1-9][0-9]{0,4})$') AND try_cast(f[6] AS integer) <= 86400
+), first_reports AS (
+  SELECT video_id, sid, min(ts) AS first_seen, min_by(source, ts) AS source, min_by(seq, ts) AS first_seq
+  FROM parsed
+  GROUP BY video_id, sid
+), starts AS (
+  SELECT * FROM first_reports
+  WHERE ${window.slice(1).length ? window.slice(1).map((w) => w.replace(/\bts\b/g, 'first_seen')).join(' AND ') + ' AND ' : ''}date(first_seen) BETWEEN DATE '${filters.startDay}' AND DATE '${filters.endDay}'
+), in_window AS (
+  SELECT * FROM parsed WHERE ${window.join(' AND ')}
+), ranked AS (
+  SELECT *, row_number() OVER (PARTITION BY video_id, sid ORDER BY seq DESC, ts DESC) AS rn
+  FROM in_window
+)
+SELECT starts.video_id, starts.source, count(*) AS plays, count_if(starts.first_seq > 1) AS estimated_plays,
+  sum(ranked.seconds) AS watch_seconds,
+  round(avg(ranked.seconds)) AS average_watch_seconds
+FROM starts JOIN ranked ON starts.video_id = ranked.video_id AND starts.sid = ranked.sid AND ranked.rn = 1
+GROUP BY starts.video_id, starts.source
+ORDER BY watch_seconds DESC, plays DESC, starts.video_id, starts.source`;
+}
+
 // The Bots page: what the bots did in the period (always bots only).
 function botQueries(filters, env = process.env) {
   const cte = base({ ...filters, bots: 'only' }, env);
@@ -611,4 +656,4 @@ FROM x ORDER BY ts DESC LIMIT ${PAGE_MAX}`,
   };
 }
 
-module.exports = { BOT, CATCH_UP_DAYS, CITIES_FROM, COMPLETE_DAYS, BadRequest, IP, PAGE_MAX, base, botQueries, isoDay, ipQueries, layout, listQuery, overviewQueries, pageQueries, parseFilters, settings, sqlTime, visitorQueries };
+module.exports = { BOT, CATCH_UP_DAYS, CITIES_FROM, COMPLETE_DAYS, BadRequest, IP, PAGE_MAX, base, botQueries, isoDay, ipQueries, layout, listQuery, overviewQueries, pageQueries, parseFilters, settings, sqlTime, videoAudienceQuery, visitorQueries };

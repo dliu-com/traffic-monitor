@@ -1,6 +1,6 @@
 import { pageEventsSource } from '../lib/traffic-monitor-stack';
 
-const SITES = [{ key: 'blog', host: 'blog.example.com' }, { key: 'cyy', host: 'cyy.example.com' }];
+const SITES = [{ key: 'blog', host: 'blog.example.com' }, { key: 'cyy', host: 'cyy.example.com' }, { key: 'video', host: 'video.dliu.com' }];
 const ENDPOINT = 'https://traffic.example.com/t/e';
 
 function load() {
@@ -28,6 +28,10 @@ function request(uri: string, query: Query = {}, headers: Record<string, string>
 
 const GOOD: Query = { pv: 'abc123def', n: '2', h: 'blog.example.com', p: '%2F2026103100', t: '42', s: '87', sc: '390x844x300', l: '812', e: '0' };
 const ORIGIN = { origin: 'https://blog.example.com' };
+const VIDEO: Query = {
+  h: 'video.dliu.com', v: 'vid_abc-123', sid: 'abcdef0123456789abcdef0123456789', n: '1', s: '0', src: 'watch',
+};
+const VIDEO_ORIGIN = { origin: 'https://video.dliu.com' };
 
 // Runs the page script against a fake browser in which the traffic site is down.
 function runScript(body: string, performance?: unknown) {
@@ -162,6 +166,39 @@ describe('page-events CloudFront function', () => {
     const { handler, logged } = load();
     handler(request('/t/e', GOOD, { referer: 'https://blog.example.com/2026103100' }));
     expect(logged).toHaveLength(1);
+  });
+
+  test('logs anonymous video play and cumulative watch reports for the video site only', () => {
+    const { handler, logged } = load();
+    const response = handler(request('/t/v', VIDEO, VIDEO_ORIGIN));
+    expect(response.statusCode).toBe(204);
+    expect(response.headers['cache-control'].value).toBe('no-store');
+    expect(logged).toEqual(['2.abcdef0123456789abcdef0123456789.1.vid_abc-123.watch.0']);
+
+    handler(request('/t/v', { ...VIDEO, n: '999999', s: '86400', src: 'embed' }, VIDEO_ORIGIN));
+    expect(logged[1]).toBe('2.abcdef0123456789abcdef0123456789.999999.vid_abc-123.embed.86400');
+  });
+
+  test.each([
+    ['unknown host', { h: 'other.dliu.com' }, VIDEO_ORIGIN],
+    ['untrusted origin', {}, { origin: 'https://attacker.example' }],
+    ['invalid video ID', { v: 'id.with.dots' }, VIDEO_ORIGIN],
+    ['invalid session ID', { sid: 'not-a-random-session-id' }, VIDEO_ORIGIN],
+    ['invalid sequence', { n: '1000000' }, VIDEO_ORIGIN],
+    ['invalid seconds', { s: '86401' }, VIDEO_ORIGIN],
+    ['invalid source', { src: 'player' }, VIDEO_ORIGIN],
+  ])('does not log video report with %s', (_name, query, headers) => {
+    const { handler, logged } = load();
+    expect(handler(request('/t/v', { ...VIDEO, ...query }, headers)).statusCode).toBe(204);
+    expect(logged).toEqual([]);
+  });
+
+  test('video reports require POST and the collector does not need visitor cookies', () => {
+    const { handler, logged } = load();
+    expect(handler(request('/t/v', VIDEO, VIDEO_ORIGIN, {}, 'GET')).statusCode).toBe(204);
+    expect(logged).toEqual([]);
+    handler(request('/t/v', VIDEO, VIDEO_ORIGIN));
+    expect(logged[0].split('.')).toHaveLength(6);
   });
 
   test('answers 404 to anything else', () => {
