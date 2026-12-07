@@ -125,3 +125,17 @@ body.public .private-only { display: none !important; }
 .dg-flow.dg-results { gap: 12px; }
 /* /docs#health: the checks-per-function chart keeps its proportions instead of the dashboard charts' fixed height. */
 .health-chart svg { height: auto; max-width: 640px; }
+
+/* Content reports (content.js): section header with the bots switch, and the weekday × hour heatmap. */
+.content-reports { margin: 1.5rem 0 .75rem; }
+.section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.section-head .section-title { margin: 0; }
+.content-note { font-size: 13px; margin: .4rem 0 .25rem; }
+.heatmap { border-collapse: separate; border-spacing: 2px; font-size: 11px; }
+.heatmap th { color: var(--dl-muted); font-weight: 500; padding: 0 .25rem; text-align: center; }
+.heatmap td { width: 26px; height: 20px; border-radius: 3px; background: var(--dl-panel); }
+.heatmap .heat-1 { background: color-mix(in srgb, var(--dl-accent) 15%, #fff); }
+.heatmap .heat-2 { background: color-mix(in srgb, var(--dl-accent) 32%, #fff); }
+.heatmap .heat-3 { background: color-mix(in srgb, var(--dl-accent) 50%, #fff); }
+.heatmap .heat-4 { background: color-mix(in srgb, var(--dl-accent) 72%, #fff); }
+.heatmap .heat-5 { background: var(--dl-accent); }

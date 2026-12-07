@@ -4,6 +4,7 @@ import {
   periodText, series, setStatus, siteName, start, state, staticTable, uaColumns, updatedNote, widget,
 } from './dash.js';
 import { t } from './i18n.js';
+import { contentSection } from './content.js';
 
 const page = $('page');
 const site = new URLSearchParams(location.search).get('site') || '';
@@ -133,6 +134,8 @@ const log = pagedTable({
 logCard.head.append(pagesOnly.node, log.search);
 logCard.body.append(log.node);
 
+const reports = contentSection(site);
+
 page.append(
   el('p', { class: 'crumbs' }, [home, ' › ', crumb]),
   el('div', { class: 'page-head' }, [el('h2', {}, [switcher, openLink]), el('div', { class: 'page-tools' }, [botToggle(load), picker.node, periodBar(load)])]),
@@ -141,6 +144,7 @@ page.append(
   kpiBox,
   el('div', { class: 'grid grid-chart' }, [overTime.node, countryCard.node]),
   el('div', { class: 'grid grid-pair private-only' }, [pagesCard.node, refCard.node]),
+  reports.node,
   ...(site === 'video' ? [videoAudienceCard.node] : []),
   ipCard.node,
   logCard.node,
@@ -184,6 +188,7 @@ function load() {
   loadChart();
   countries.load();
   if (!state.public) for (const table of [pages, referrers, ips, log]) table.load();
+  if (!state.public) reports.load();
   if (!state.public && site === 'video') {
     loadVideoAudience();
   }

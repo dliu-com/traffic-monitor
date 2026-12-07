@@ -13,6 +13,7 @@ describe('dashboard-pages CloudFront function', () => {
     ['/ip/', '/ip.html'],
     ['/visitor', '/visitor.html'],
     ['/page', '/page.html'],
+    ['/item', '/item.html'],
     ['/bots', '/bots.html'],
     ['/abuse-check', '/abuse-check.html'],
     ['/docs/health.md', '/docs-health.md'],

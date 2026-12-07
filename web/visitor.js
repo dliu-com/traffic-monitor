@@ -1,9 +1,10 @@
 import {
-  $, botReasonText, card, countryLabel, countryName, countryShort, describeBrowser, describeDevice, el, facts, fmt,
+  $, api, botReasonText, card, countryLabel, countryName, countryShort, describeBrowser, describeDevice, el, facts, fmt,
   formatTime, hostingName, ipLink, isBot, kpis, pageDetailsLink, pagedTable, pageLink, part, period, periodBar,
-  periodText, setStatus, siteLink, siteName, start, staticTable, uaColumns, uaTitle, VISITOR_PATTERN, widget,
+  periodText, setStatus, siteLink, siteName, start, staticTable, uaColumns, uaTitle, visitorLink, VISITOR_PATTERN, widget,
 } from './dash.js';
 import { t } from './i18n.js';
+import { itemLink } from './content.js';
 
 // Everything one dl_vid visitor ID did, across every site and IP address.
 const page = $('page');
@@ -95,6 +96,36 @@ function screenText(value) {
   return m ? `${m[1]}×${m[2]} @${Number(m[3]) / 100}x` : '';
 }
 
+// Content events from the page script (every site, newest first): page views, plays, progress, clicks…
+const EVENT_NAMES = {
+  page: t('浏览页面', 'Page view'), vis: t('阅读进度', 'Reading progress'), click: t('点击', 'Click'), copy: t('复制', 'Copy'),
+  search: t('搜索', 'Search'), perf: t('性能', 'Performance'), v_start: t('开始播放', 'Play'), v_prog: t('播放进度', 'Play progress'),
+  v_ev: t('播放器操作', 'Player action'), v_qoe: t('播放质量', 'Playback quality'), v_end: t('播放结束', 'Play ended'),
+  leave: t('离开页面', 'Page left'), a_start: t('开始阅读', 'Article opened'), a_prog: t('阅读进度', 'Reading progress'),
+  a_end: t('离开文章', 'Article closed'),
+};
+const DETAIL_KEYS = ['path', 'k', 'val', 'kind', 'to', 'w', 'cmp', 'depth', 'vis', 'len', 'q', 'src', 'org', 'quality', 'lcp', 'inp'];
+function eventDetail(r) {
+  let d = {};
+  try { d = typeof r.d === 'string' ? JSON.parse(r.d) : r.d || {}; } catch { d = {}; }
+  return DETAIL_KEYS.filter((k) => d[k] !== undefined && d[k] !== '' && typeof d[k] !== 'object').map((k) => `${k}=${d[k]}`).join(' · ').slice(0, 160);
+}
+const timelineCard = card(t('内容时间线', 'Content timeline'), { subtitle: t('页面脚本上报的事件，所有网站，最新的在前，含机器人', 'events from the page script on every site, newest first, bots included') });
+const linkedNote = el('p', { class: 'dl-muted' });
+const timeline = staticTable({
+  empty: t('此时段没有内容事件', 'No content events in this period'),
+  rowClass: (r) => (isBot(r) ? 'bot' : null),
+  columns: [
+    { label: t('时间', 'Time'), value: (r) => formatTime(r.time), cls: 'nowrap' },
+    { label: t('网站', 'Site'), value: (r) => siteName(r.site), cls: 'nowrap' },
+    { label: t('事件', 'Event'), value: (r) => EVENT_NAMES[r.event] || r.event, cls: 'nowrap' },
+    { label: t('内容', 'Item'), value: (r) => (r.cid ? `${r.ct} ${r.cid}` : ''), href: (r) => (r.cid ? itemLink(r.site, r.ct, r.cid) : null), cls: 'nowrap' },
+    { label: t('详情', 'Details'), value: eventDetail, cls: 'wrap dl-muted' },
+    { label: t('IP 地址', 'IP address'), value: (r) => r.ip, href: (r) => ipLink(r.ip), cls: 'nowrap dl-muted' },
+  ],
+});
+timelineCard.body.append(linkedNote, timeline.node);
+
 const logCard = card(t('请求', 'Requests'), { subtitle: t('最新的在前', 'newest first') });
 const log = pagedTable({
   list: 'requests',
@@ -125,6 +156,7 @@ page.append(
   el('div', { class: 'grid grid-pair' }, [sitesCard.node, ipsCard.node]),
   pagesCard.node,
   readingCard.node,
+  timelineCard.node,
   logCard.node,
 );
 
@@ -170,12 +202,22 @@ const loadReading = widget(readingCard.node, () => part('/api/visitor', 'reading
   reading.set(rows);
 });
 
+const visitorParams = (part) => new URLSearchParams({ visitor, part, ...period() });
+const loadTimeline = widget(timelineCard.node, () => api(`/api/content-visitor?${visitorParams('events')}`), ({ rows }) => timeline.set(rows));
+const loadLinked = widget(linkedNote, () => (visitor.startsWith('ip:') ? Promise.resolve({ rows: [] }) : api(`/api/content-visitor?${visitorParams('linked')}`)), ({ rows }) => {
+  const others = [...new Set(rows.flatMap((r) => [r.new_id, r.old_id]).filter((v) => v && v !== visitor))];
+  linkedNote.replaceChildren(...(others.length ? [t('同一浏览器的其他访客 ID（升级 Cookie 时记录）：', 'Other visitor IDs of the same browser (logged when its cookie was upgraded): '),
+    ...others.flatMap((v, i) => [i ? ', ' : '', el('a', { href: visitorLink(v), text: v })])] : []));
+});
+
 function load() {
   home.setAttribute('href', pageLink('/'));
   setStatus('');
   loadSummary();
   loadSites();
   loadReading();
+  loadTimeline();
+  loadLinked();
   for (const table of [ips, pages, log]) table.load();
 }
 

@@ -9,7 +9,7 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 const DL_CSS = '<link rel="stylesheet" href="https://files.dliu.com/dliu.com/ui/v1/dl.css">';
 const DOCS_CSS = '<link rel="stylesheet" href="https://files.dliu.com/dliu.com/ui/v1/dl-docs.css">';
 const DL_ICON = 'https://files.dliu.com/dliu.com/favicon.png';
-const APP_PAGES = ['index', 'site', 'page', 'visitor', 'ip', 'bots', 'abuse-check'];
+const APP_PAGES = ['index', 'site', 'page', 'item', 'visitor', 'ip', 'bots', 'abuse-check'];
 const DOCS_PAGES = ['docs'];
 // health is the Health tab, written into docs.html by scripts/health-docs.js (its own checks are in health.test.js).
 const DOCS_TABS = ['architecture', 'bot-detection', 'cost', 'security', 'health', 'api'];
@@ -184,4 +184,29 @@ test.each(ALL_PAGES)('%s has Chinese for its fixed text', (name) => {
   const page = read(`web/${name}.html`);
   expect(page).toMatch(/<title data-zh="[^"]+">/);
   expect(page).toContain('data-zh="文档">Docs</a>');
+});
+
+test('the Site page shows the generic content reports, chosen by content type, with every view and the bots filter', () => {
+  const site = read('web/site.js');
+  const content = read('web/content.js');
+  expect(site).toContain('contentSection(site)');
+  expect(site).toContain('if (!state.public) reports.load();');
+  expect(content).toContain("class: 'content-reports private-only'");
+  // The all-path Top pages and the HTML page-view KPI stay on the page.
+  expect(site).toContain("t('浏览量', 'Page views'), fmt(total.pageviews)");
+  for (const part of ['videos', 'articles', 'audience', 'journeys', 'entries_exits', 'clicks', 'searches', 'heatmap', 'embeds', 'qoe', 'performance', 'returning', 'cohorts']) {
+    expect(content).toContain(`params('${part}'`);
+  }
+  expect(content).toContain("const BOTS = ['hide', 'include', 'only'];");
+  expect(content).toContain('bots: botsMode()');
+  // No site names: the lists depend on content types only.
+  expect(content).not.toMatch(/'(blog|video)'\s*\?|site === /);
+});
+
+test('the item page shows one video or article and links each play or read to its visitor', () => {
+  const item = read('web/item.js');
+  for (const part of ['summary', 'daily', 'retention', 'clicks', 'sessions']) expect(item).toContain(`q('${part}')`);
+  expect(item).toContain("q(isVideo ? 'actions' : 'sections')");
+  expect(item).toContain('visitorCell(r.visitor)');
+  expect(read('web/visitor.js')).toContain('/api/content-visitor?');
 });
