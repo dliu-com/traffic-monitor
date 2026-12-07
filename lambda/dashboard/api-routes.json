@@ -7,6 +7,8 @@
   "/api/visitor",
   "/api/page",
   "/api/video-audience",
+  "/api/content",
+  "/api/content-visitor",
   "/api/bot-records",
   "/api/bots",
   "/api/abuse"

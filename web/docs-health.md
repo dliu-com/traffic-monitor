@@ -107,6 +107,14 @@ The `pages` and `page-script` functions have no `/health` entry; the guest check
 - Completing the sign-in at Microsoft (it needs an assigned account).
 - The daily log merge and the monthly city database download are seen only indirectly: when they break, Public statistics or Bot check go stale.
 
+## Regression tests for fixed bugs
+
+Run by `npx jest` before every deploy.
+
+| Page | Bug | Test file | Test |
+| --- | --- | --- | --- |
+| Site pages (/site) and the home page | Page views counted video files (.mp4 range requests) and HLS video segments as page views. | `test/dashboard.test.js` | page views are HTML answers; the all-path Top pages keeps every request and adds page views |
+
 ## Rules
 
 - The tests are read only and must never change content: `GET` or `HEAD` only.

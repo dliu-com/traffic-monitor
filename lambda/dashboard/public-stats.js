@@ -32,11 +32,11 @@ function metrics(humans) {
   const p = humans ? 'h_' : '';
   return [
     `count(${when('true')} 1 END) AS ${p}requests`,
-    `count(${when('is_page')} 1 END) AS ${p}pageviews`,
+    `count(${when('is_html')} 1 END) AS ${p}pageviews`,
     `count(DISTINCT ${when('true')} visitor END) AS ${p}visitors`,
     `count(DISTINCT ${when('true')} ip END) AS ${p}ips`,
     `count(${when('status >= 400')} 1 END) AS ${p}errors`,
-    `${TS(`max(${when('is_page')} ts END)`)} AS ${p}last_visit`,
+    `${TS(`max(${when('is_html')} ts END)`)} AS ${p}last_visit`,
   ];
 }
 
@@ -53,7 +53,7 @@ function statsQuery(window, env = process.env) {
   const unit = filters.unit === 'hour' ? 'hour' : 'day';
   const hidden = privateSites(env);
   return `${base(filters, env, { cities: false })}, g AS (
-    SELECT site, coalesce(country, 'unknown') AS cc, ${TS(`date_trunc('${unit}', ts)`)} AS bucket, ts, visitor, ip, status, is_page, is_bot
+    SELECT site, coalesce(country, 'unknown') AS cc, ${TS(`date_trunc('${unit}', ts)`)} AS bucket, ts, visitor, ip, status, is_html, is_bot
     FROM v${hidden.length ? `\n    WHERE site NOT IN (${hidden.map((key) => `'${key}'`).join(', ')})` : ''}
   )
 SELECT site, cc AS country, bucket,

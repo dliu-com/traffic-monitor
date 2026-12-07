@@ -76,7 +76,7 @@ test('approved agent reads private video data without loading website secrets', 
 
 test.each(ROUTES)('agent can read the existing dashboard route %s', async path => {
   const request = event(path);
-  request.queryStringParameters = { site: 'video', path: '/example', ip: '203.0.113.1', visitor: 'abc012345', list: 'requests', part: 'summary' };
+  request.queryStringParameters = { site: 'video', path: '/example', ip: '203.0.113.1', visitor: 'abc012345', list: 'requests', part: path === '/api/content-visitor' ? 'events' : 'summary', ct: 'video', id: 'test-video' };
   const handler = createHandler({
     loadConfig: () => { throw new Error('Website config must not load'); },
     runQuery: async () => [],

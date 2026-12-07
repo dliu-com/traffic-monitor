@@ -108,6 +108,18 @@ describe('sql', () => {
     expect(queries.sites).toContain('AS last_visit');
   });
 
+  // Regression: page views counted every non-asset GET, so .mp4 ranges and HLS segments inflated them.
+  test('page views are HTML answers; the all-path Top pages keeps every request and adds page views', () => {
+    const { summary } = overviewQueries(filters, env);
+    expect(summary).toContain('count_if(is_html) AS pageviews');
+    expect(summary).toContain("content_type IN ('text/html', 'application/xhtml+xml')");
+    expect(summary).toContain('status = 304');
+    const pages = listQuery(filters, { list: 'pages' }, env).sql;
+    expect(pages).toContain('count(*) AS views');
+    expect(pages).toContain('count_if(is_html) AS html_views');
+    expect(pages).toContain('WHERE is_page GROUP BY site, path');
+  });
+
   test('video reports deduplicate by earliest observed session report and flag missing start reports', () => {
     const window = parseFilters({ from: '2026-11-08T12:30Z', to: '2026-11-09T12:30Z' }, NOW, env);
     const sql = videoAudienceQuery(window, env);

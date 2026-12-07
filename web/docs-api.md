@@ -90,6 +90,8 @@ Query values must be URL-encoded.
 | `/api/visitor` | All activity for one visitor ID across sites, bots included | Required `visitor`; `part=summary|sites|reading` |
 | `/api/page` | Views, sources and reading for one page | Required concrete `site` and `path`; `part=summary|timeseries|sources|reading|reading_buckets|reading_views` |
 | `/api/video-audience` | Video plays/watch seconds, by video and watch/embed source | Time filters; returns `{filters,rows}`; at most 1,000 aggregate rows |
+| `/api/content` | Collector content reports (articles, videos, page views) | Required `part`. Lists: `videos|articles` (with catalog `title`/`url`). Site-wide: `audience|journeys|entries_exits|heatmap|embeds|qoe|performance|cohorts|returning|searches|clicks`. One item (`ct=video|article` and `id`): `summary|daily|sessions`, plus `retention|actions` for videos and `sections` for articles. Optional `tzo` (minutes east of UTC, heatmap). Returns `{filters,rows}`, at most 500 rows |
+| `/api/content-visitor` | Every collector event of one visitor on every site, bots included | Required `visitor` (cookie ID or `ip:<address>`); `part=events|linked` (`linked`: older unsigned IDs upgraded to/from this one). Ignores `site`, `country` and `bots` |
 | `/api/bot-records` | Bot-only totals, chart, reasons and sites | `part=summary|timeseries|reasons|sites`; always bots only |
 | `/api/bots` | Current bot-classifier status | None; `{status}`; status may be null before any run |
 | `/api/abuse` | Existing AbuseIPDB lookup history and stored reputation | Required `part=runs|summary|scores|usage|abusive`; uses last 30 days, not common filters |
@@ -100,6 +102,17 @@ part returns `{filters,rows:[...]}`. Prefer `part` to keep each request small.
 `/api/abuse` requires a part; its query parts return `{rows}`, while `runs` returns
 `{limit,today,waiting,next_run,last_run,runs,days}`. It never calls AbuseIPDB
 or starts a lookup; it reads existing results only.
+
+### Content report rules
+
+- Test events are never counted; each event counts once (retried batches are de-duplicated by page view and sequence).
+- Cumulative figures (watch/visible seconds, completion, depth, buffering) are a session's maximum, so lost or repeated reports never inflate them.
+- A play/read session counts in the period its page view started. Sessions without a start event still count, as `estimated_*`.
+- Bots: a page view is a bot when any of its events had a bot or empty user agent or came from an IP the daily bot job flagged that UTC day. Days the job has not processed yet count as people, so recent totals can drop after it runs. `bots=hide` (default), `include` or `only`.
+- Visitors: the signed `dl_vid` cookie, else the embed cookie `dl_evid`, else `ip:<address>` (an estimate; `ip_visitors` counts those). Neither is a reliable person.
+- Raw counts every session; `capped_*` counts a session only if the same visitor's previous session of the same item started at least 60 minutes earlier.
+- Videos include legacy `/t/v` reports as sources `legacy-watch` / `legacy-embed` (visitor by IP, embedding site unknown). `/api/video-audience` is unchanged.
+- Titles come from the sites' `content-catalog.json` (published items only, refreshed every 6 hours); rows without a title show the ID.
 
 ### Common filters
 

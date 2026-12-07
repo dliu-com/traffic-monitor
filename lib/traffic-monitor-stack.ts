@@ -106,7 +106,8 @@ export const V2_PREFIX = 'raw-v2';
 export interface TrafficMonitorStackProps extends StackProps {
   /** Sites: key is the log prefix (raw/<key>/) and Athena partition; host is shown on the dashboard. */
   /** private: left out of the public figures guests see (signed-in use is unchanged). */
-  sites: { key: string; host: string; private?: boolean }[];
+  /** catalog: the site publishes https://<host>/content-catalog.json (content titles; lambda/dashboard/catalog.js). */
+  sites: { key: string; host: string; private?: boolean; catalog?: boolean }[];
   /** Subdomain for the dashboard, under the MainDomain export. */
   dashboardSubdomain?: string;
   /** Raw log retention. */
@@ -408,6 +409,7 @@ export class TrafficMonitorStack extends Stack {
     });
 
     // ---------- Dashboard ----------
+    const catalogSites = props.sites.filter((s) => s.catalog).map((s) => `${s.key}=${s.host}`).join(',');
     const dashboardHandler = new lambda.Function(this, 'DashboardHandler', {
       runtime: lambda.Runtime.NODEJS_22_X,
       handler: 'index.handler',
@@ -436,6 +438,8 @@ export class TrafficMonitorStack extends Stack {
         TENANT_PARAMETER,
         HOSTING_BUCKET: logBucket.bucketName,
         BOTS_BUCKET: logBucket.bucketName,
+        CATALOG_BUCKET: logBucket.bucketName,
+        CATALOG_SITES: catalogSites,
       },
       logGroup: new logs.LogGroup(this, 'DashboardLogs', {
         retention: logs.RetentionDays.THREE_MONTHS,
@@ -473,6 +477,7 @@ export class TrafficMonitorStack extends Stack {
     logBucket.grantRead(dashboardHandler, 'bots/*');
     logBucket.grantRead(dashboardHandler, 'reputation/*');
     logBucket.grantRead(dashboardHandler, 'cities/*');
+    logBucket.grantRead(dashboardHandler, 'catalog/*');
     logBucket.grantRead(dashboardHandler, `${EVENTS_PREFIX}/*`);
     resultsBucket.grantReadWrite(dashboardHandler);
 
@@ -497,6 +502,27 @@ export class TrafficMonitorStack extends Stack {
       description: 'Refresh the hosting network list every Monday',
       schedule: events.Schedule.cron({ weekDay: 'MON', hour: '4', minute: '0' }),
       targets: [new eventTargets.LambdaFunction(hostingUpdater, { retryAttempts: 2 })],
+    });
+
+    // Content titles: every 6 hours, fetch the configured sites' content catalogs (only those URLs) into catalog/.
+    const catalogUpdater = new lambda.Function(this, 'ContentCatalogUpdater', {
+      runtime: lambda.Runtime.NODEJS_22_X,
+      handler: 'catalog.update',
+      code: lambda.Code.fromAsset(path.join(ROOT, 'lambda/dashboard')),
+      timeout: Duration.seconds(60),
+      memorySize: 256,
+      description: 'Fetches the content catalogs (titles) the dashboard shows in content reports',
+      environment: { CATALOG_BUCKET: logBucket.bucketName, CATALOG_SITES: catalogSites },
+      logGroup: new logs.LogGroup(this, 'ContentCatalogUpdaterLogs', {
+        retention: logs.RetentionDays.THREE_MONTHS,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
+    });
+    logBucket.grantPut(catalogUpdater, 'catalog/*');
+    new events.Rule(this, 'ContentCatalogSchedule', {
+      description: 'Refresh the content catalogs every 6 hours',
+      schedule: events.Schedule.cron({ hour: '0/6', minute: '10' }),
+      targets: [new eventTargets.LambdaFunction(catalogUpdater, { retryAttempts: 2 })],
     });
 
     // Monthly download of DB-IP's free city database (CC BY 4.0), for cities CloudFront did not give (geo.js).

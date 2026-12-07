@@ -355,5 +355,23 @@
   "china": [
     "中国大陆每小时一次",
     "mainland China hourly"
+  ],
+  "regressions": [
+    {
+      "page": [
+        "网站页面（/site）和首页",
+        "Site pages (/site) and the home page"
+      ],
+      "bug": [
+        "“浏览量”把视频文件（.mp4 分段请求）和 HLS 视频片段也算成了页面浏览。",
+        "Page views counted video files (.mp4 range requests) and HLS video segments as page views."
+      ],
+      "checks": [
+        "浏览量只算返回 HTML 的请求；“热门页面”仍列出所有路径（含媒体）的请求数，并另列浏览量。",
+        "Page views count only requests answered with HTML; Top pages still lists requests for every path, media included, with page views in their own column."
+      ],
+      "file": "test/dashboard.test.js",
+      "test": "page views are HTML answers; the all-path Top pages keeps every request and adds page views"
+    }
   ]
 }

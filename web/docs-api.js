@@ -49,6 +49,8 @@ root.append(table([t('接口', 'Endpoint'), t('用途', 'Purpose')], [
   ['/api/list', t('可搜索、分页的请求、页面、IP 和来源列表', 'Searchable, paginated requests, pages, IPs and referrers')],
   ['/api/ip, /api/visitor, /api/page', t('单个 IP、访客或页面的详细报告', 'Details for one IP, visitor or page')],
   ['/api/video-audience', t('每个视频的播放次数、观看时长以及观看页和嵌入来源', 'Plays and watch time per video, split by watch page and embed')],
+  ['/api/content', t('收集器的内容报表：文章和视频列表、单个内容详情（留存曲线、阅读漏斗、章节）、受众、浏览路径、时段热图、嵌入网站、播放质量、性能和回访', 'Collector content reports: article and video lists, one item\'s details (retention curve, reading funnel, sections), audience, journeys, time heatmap, embed sites, playback quality, performance and returning visitors')],
+  ['/api/content-visitor', t('一个访客在所有网站的内容事件时间线', 'One visitor\'s content-event timeline across sites')],
   ['/api/bot-records, /api/bots, /api/abuse, /api/networks', t('机器人活动、运行状态、信誉检查和网络名称', 'Bot activity, job status, reputation checks and network names')],
 ]));
 section(t('只读边界', 'Read-only boundary'), t('/api/bots/run 只能由已登录的浏览器在本站启动；AI API 不提供此操作。具体托管 API 地址、令牌文件读取方法和每个接口的参数见 /docs/api.md；不要把令牌发送给上报接口。', '/api/bots/run is available only to the signed-in browser on this site; the AI API does not expose it. The actual managed API address, token-file instructions and route parameters are in /docs/api.md; never send tokens to the collection endpoints.'));

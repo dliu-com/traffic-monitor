@@ -7,6 +7,6 @@
   { "key": "weiqi", "host": "weiqi.dliu.com", "project": "weiqi" },
   { "key": "xiangqi", "host": "xiangqi.dliu.com", "project": "xiangqi" },
   { "key": "jh", "host": "jh.dliu.com", "project": "hujia", "private": true },
-  { "key": "video", "host": "video.dliu.com", "project": "video" },
-  { "key": "blog", "host": "blog.dliu.com", "project": "blog" }
+  { "key": "video", "host": "video.dliu.com", "project": "video", "catalog": true },
+  { "key": "blog", "host": "blog.dliu.com", "project": "blog", "catalog": true }
 ]

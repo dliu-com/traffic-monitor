@@ -24,7 +24,7 @@ test('log bucket allows CloudFront ACL-based delivery and expires logs after a y
 
 test('every CloudWatch log group keeps logs for 90 days', () => {
   const groups = Object.values(template.findResources('AWS::Logs::LogGroup'));
-  expect(groups).toHaveLength(8);
+  expect(groups).toHaveLength(9);
   for (const group of groups) expect(group.Properties.RetentionInDays).toBe(90);
 });
 

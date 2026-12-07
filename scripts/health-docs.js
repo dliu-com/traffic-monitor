@@ -149,8 +149,21 @@ ${tableHtml(
 ${data.untested.map((item) => `        ${tr('li', item.plain)}`).join('\n')}
       </ul>
 
+${regressionsHtml(data)}
       <p><a href="/docs/health.md" data-zh="给机器读的技术版本（Markdown）">Technical version for machines (Markdown)</a></p>
     </article>`;
+}
+
+// Page bugs that were fixed, each guarded by an automated test that runs before every deploy.
+function regressionsHtml(data) {
+  if (!data.regressions?.length) return '';
+  return `      <h2 data-zh="已修复问题的回归测试">Regression tests for fixed bugs</h2>
+      ${tr('p', ['每次部署前都会自动运行这些测试，确保修复过的问题不再出现。', 'These tests run automatically before every deploy, so a fixed bug cannot come back.'])}
+${tableHtml(
+    [['页面', 'Page'], ['问题', 'Bug'], ['测试确认', 'The test checks']],
+    data.regressions.map((r) => [r.page, r.bug, r.checks]),
+  )}
+`;
 }
 
 function healthExample(data) {
@@ -236,7 +249,13 @@ The \`pages\` and \`page-script\` functions have no \`/health\` entry; the guest
 
 ${data.untested.map((item) => `- ${item.detail}`).join('\n')}
 
-## Rules
+${data.regressions?.length ? `## Regression tests for fixed bugs
+
+Run by \`npx jest\` before every deploy.
+
+${mdTable(['Page', 'Bug', 'Test file', 'Test'], data.regressions.map((r) => [en(r.page), en(r.bug), `\`${r.file}\``, r.test]))}
+
+` : ''}## Rules
 
 - The tests are read only and must never change content: \`GET\` or \`HEAD\` only.
 - Never send \`POST\` to \`/t/e\` (it would be recorded as a visit) or to \`/api/\`.

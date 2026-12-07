@@ -62,7 +62,8 @@ const pages = pagedTable({
   searchUrls: true,
   columns: [
     { label: t('页面', 'Page'), value: (r) => r.path, href: (r) => pageDetailsLink(site, r.path), external: true, title: () => t('此页面的访客和 IP 地址', 'Visitors and IP addresses of this page'), cls: 'wrap' },
-    { label: t('浏览量', 'Views'), value: (r) => fmt(r.views), cls: 'dl-num' },
+    { label: t('请求', 'Requests'), value: (r) => fmt(r.views), cls: 'dl-num', title: () => t('此路径的所有请求，含视频和媒体文件', 'All requests for this path, video and media files included') },
+    { label: t('浏览量', 'Page views'), value: (r) => fmt(r.html_views), cls: 'dl-num', title: () => t('返回 HTML 页面的请求', 'Requests answered with an HTML page') },
     { label: t('访客数', 'Visitors'), value: (r) => fmt(r.visitors), cls: 'dl-num' },
   ],
 });

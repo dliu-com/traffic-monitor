@@ -9,6 +9,8 @@ const { readRuns, reputationQueries, summarize } = require('./abuse');
 const { runHealth, healthResponse } = require('./health');
 const apiAccess = require('./api-access');
 const API_ROUTES = require('./api-routes.json');
+const { contentQueries, visitorTimeline } = require('./content');
+const catalog = require('./catalog');
 const { BadRequest, PAGE_MAX, botQueries, ipQueries, listQuery, overviewQueries, pageQueries, parseFilters, settings, videoAudienceQuery, visitorQueries } = require('./queries');
 
 const SECURITY_HEADERS = {
@@ -163,6 +165,25 @@ function createHandler(deps = {}) {
         const filters = parseFilters(params, clock());
         const rows = await query(videoAudienceQuery(filters), { maxRows: 1000 });
         return json(200, { filters, rows });
+      }
+      // Content reports (content.js): part=<name> runs one; list parts get titles from the sites' catalogs.
+      if (path === '/api/content') {
+        const filters = parseFilters(params, clock());
+        const queries = contentQueries(filters, params);
+        if (!Object.hasOwn(queries, params.part || '')) throw new BadRequest('Unknown part');
+        let rows = await query(queries[params.part]);
+        if (['videos', 'articles', 'clicks'].includes(params.part) || params.id) {
+          const titles = await (deps.loadTitles || (() => catalog.loadTitles({ client: deps.s3 || s3() })))();
+          rows = catalog.withTitles(rows.map((row) => (params.id ? { site: filters.site, cid: params.id, ...row } : row)), titles, params.part === 'videos' ? 'video' : params.part === 'articles' ? 'article' : params.ct);
+        }
+        return json(200, { filters, rows });
+      }
+      if (path === '/api/content-visitor') {
+        const filters = parseFilters({ ...params, site: 'all', bots: 'include' }, clock());
+        const queries = visitorTimeline(filters, params.visitor);
+        const part = params.part || 'events';
+        if (!queries[part]) throw new BadRequest('Unknown part');
+        return json(200, { filters, rows: await query(queries[part]) });
       }
       if (path === '/api/overview' || path === '/api/ip' || path === '/api/visitor' || path === '/api/page' || path === '/api/bot-records') {
         const everySite = path === '/api/ip' || path === '/api/visitor';

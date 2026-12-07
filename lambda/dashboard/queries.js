@@ -50,13 +50,14 @@ function settings(env = process.env) {
   const reputationTable = env.GLUE_REPUTATION_TABLE || 'ip_reputation';
   const citiesTable = env.GLUE_CITIES_TABLE || 'ip_cities';
   const eventsTable = env.GLUE_EVENTS_TABLE || 'page_events';
-  if (![database, table, archiveTable, botsTable, reputationTable, citiesTable, eventsTable].every((name) => IDENTIFIER.test(name))) throw new Error('Invalid Glue identifiers');
+  const contentTable = env.GLUE_CONTENT_TABLE || 'content_events';
+  if (![database, table, archiveTable, botsTable, reputationTable, citiesTable, eventsTable, contentTable].every((name) => IDENTIFIER.test(name))) throw new Error('Invalid Glue identifiers');
   const siteHosts = {};
   for (const entry of String(env.SITES || '').split(',')) {
     const [key, host] = entry.split('=').map((s) => s.trim());
     if (key) siteHosts[key] = host || key;
   }
-  return { database, table, archiveTable, botsTable, reputationTable, citiesTable, eventsTable, sites: Object.keys(siteHosts), siteHosts, rootDomain: env.ROOT_DOMAIN || 'dliu.com' };
+  return { database, table, archiveTable, botsTable, reputationTable, citiesTable, eventsTable, contentTable, sites: Object.keys(siteHosts), siteHosts, rootDomain: env.ROOT_DOMAIN || 'dliu.com' };
 }
 
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -114,7 +115,7 @@ function timeWindow(query, now) {
 // Bots are dropped (after visitor IDs are worked out) unless filters.bots is 'include'; 'only' drops the people.
 // Archived days hold people only (the merge deleted their bots), so bots=only finds nothing there.
 const LOG_FIELDS = ['date', 'time', 'c_ip', 'cs_method', 'x_host_header', 'cs_uri_stem', 'sc_status', 'cs_referrer',
-  'cs_user_agent', 'cs_uri_query', 'cs_cookie', 'vid_log', 'x_edge_result_type', 'sc_bytes', 'c_country', 'asn', 'site', 'dt'];
+  'cs_user_agent', 'cs_uri_query', 'cs_cookie', 'vid_log', 'x_edge_result_type', 'sc_bytes', 'sc_content_type', 'c_country', 'asn', 'site', 'dt'];
 
 // Which days to read from the daily folders and which from the archive. A day can briefly be in both (between
 // the merge writing the archive file and deleting the daily files); the next merge run removes the daily copy.
@@ -147,6 +148,9 @@ function logSource(filters, settingsValue) {
   return { sql: parts.join('\n    UNION ALL\n    '), daily };
 }
 
+// is_page: any path but scripts, styles, images and fonts (the all-path Top pages, media included). is_html, the
+// page views: a successful GET answered with HTML; a 304 carries no content type, so a revalidated path without a
+// file extension (or ending .html) counts too. Media, playlists and video segments are requests only.
 // `cities: false` leaves out the DB-IP cities (public-stats.js has no use for cities).
 function base(filters, env = process.env, { cities = true } = {}) {
   const config = settings(env);
@@ -193,6 +197,7 @@ function base(filters, env = process.env, { cities = true } = {}) {
       regexp_extract(vid_log, '_v([0-9]{1,3}(\\.[0-9]{1,3}){0,3})$', 1) AS platform_version,
       x_edge_result_type AS result,
       sc_bytes AS bytes,
+      lower(trim(split_part(coalesce(sc_content_type, '-'), ';', 1))) AS content_type,
       nullif(c_country, '-') AS country,
       CASE WHEN regexp_like(asn, '^[0-9]{1,10}$') THEN asn END AS asn,
       ${cities ? 'db_city' : 'CAST(NULL AS varchar) AS db_city'},
@@ -212,7 +217,9 @@ function base(filters, env = process.env, { cities = true } = {}) {
     SELECT *,
       coalesce(visitor_id, concat('ip:', ip)) AS visitor,
       bot_reason IS NOT NULL AS is_bot,
-      (method = 'GET' AND status < 400 AND NOT regexp_like(lower(path), '${ASSET}') AND NOT starts_with(path, '/api/')) AS is_page
+      (method = 'GET' AND status < 400 AND NOT regexp_like(lower(path), '${ASSET}') AND NOT starts_with(path, '/api/')) AS is_page,
+      (method = 'GET' AND NOT starts_with(path, '/api/') AND ((status BETWEEN 200 AND 299 AND content_type IN ('text/html', 'application/xhtml+xml'))
+        OR (status = 304 AND (NOT regexp_like(lower(path), '\\.[a-z0-9]{1,8}$') OR regexp_like(lower(path), '\\.html?$'))))) AS is_html
     FROM w${filters.bots === 'include' ? '' : filters.bots === 'only' ? '\n    WHERE bot_reason IS NOT NULL' : '\n    WHERE bot_reason IS NULL'}
   )`;
 }
@@ -231,7 +238,7 @@ function overviewQueries(filters, env = process.env) {
   return {
     summary: `${cte}
 SELECT count(*) AS requests,
-  count_if(is_page) AS pageviews,
+  count_if(is_html) AS pageviews,
   count(DISTINCT visitor) AS visitors,
   count(DISTINCT visitor_id) AS cookie_visitors,
   count(DISTINCT ip) AS ips,
@@ -242,19 +249,19 @@ FROM v`,
     timeseries: `${cte}
 SELECT ${TS(`date_trunc('${unit}', ts)`)} AS bucket,
   count(*) AS requests,
-  count_if(is_page) AS pageviews,
+  count_if(is_html) AS pageviews,
   count(DISTINCT visitor) AS visitors
 FROM v GROUP BY 1 ORDER BY 1`,
     sites: `${cte}
 SELECT site, count(*) AS requests,
-  count_if(is_page) AS pageviews,
+  count_if(is_html) AS pageviews,
   count(DISTINCT visitor) AS visitors,
   count(DISTINCT ip) AS ips,
-  ${TS('max(CASE WHEN is_page THEN ts END)')} AS last_visit
+  ${TS('max(CASE WHEN is_html THEN ts END)')} AS last_visit
 FROM v GROUP BY site ORDER BY pageviews DESC, requests DESC`,
     site_series: `${cte}
 SELECT site, ${TS(`date_trunc('${unit}', ts)`)} AS bucket,
-  count_if(is_page) AS pageviews
+  count_if(is_html) AS pageviews
 FROM v GROUP BY 1, 2 ORDER BY 1, 2`,
   };
 }
@@ -295,7 +302,7 @@ function requirePath(value) {
 
 const LISTS = {
   ips: (q) => ({
-    sql: `SELECT ip, count(*) AS requests, count_if(is_page) AS pageviews,
+    sql: `SELECT ip, count(*) AS requests, count_if(is_html) AS pageviews,
   array_join(array_sort(array_agg(DISTINCT site)), ',') AS sites,
   ${TS('min(ts)')} AS first_seen, ${TS('max(ts)')} AS last_seen,
   max_by(ua, ts) AS last_ua, max_by(hints, ts) AS last_hints, bool_and(is_bot) AS is_bot, ${REASON}, max_by(country, ts) AS country, ${LAST_CITY}, max_by(asn, ts) AS asn
@@ -306,7 +313,7 @@ FROM v GROUP BY ip`,
   countries: () => ({
     sql: `SELECT coalesce(country, 'unknown') AS country,
   count(DISTINCT visitor) AS visitors,
-  count_if(is_page) AS pageviews,
+  count_if(is_html) AS pageviews,
   count(DISTINCT ip) AS ips,
   count(*) AS requests
 FROM v GROUP BY 1`,
@@ -314,7 +321,9 @@ FROM v GROUP BY 1`,
     order: 'visitors DESC, requests DESC, country',
   }),
   pages: () => ({
-    sql: `SELECT site, path, count(*) AS views, count(DISTINCT visitor) AS visitors
+    // Every path except scripts, styles, images and fonts, HTML or not (media and video segments too): views
+    // counts requests; html_views the ones that were page views.
+    sql: `SELECT site, path, count(*) AS views, count_if(is_html) AS html_views, count(DISTINCT visitor) AS visitors
 FROM v WHERE is_page GROUP BY site, path`,
     search: ['path'],
     order: 'views DESC, path',
@@ -370,7 +379,7 @@ GROUP BY ip`,
     const match = requireIp(q.ip);
     return {
       allSites: true,
-      sql: `SELECT ip, count(*) AS requests, count_if(is_page) AS pageviews,
+      sql: `SELECT ip, count(*) AS requests, count_if(is_html) AS pageviews,
   array_join(array_sort(array_agg(DISTINCT site)), ',') AS sites,
   ${TS('max(ts)')} AS last_seen, max_by(ua, ts) AS last_ua, max_by(hints, ts) AS last_hints, max_by(country, ts) AS country, ${LAST_CITY},
   max_by(asn, ts) AS asn, bool_and(is_bot) AS is_bot, ${REASON}
@@ -384,7 +393,7 @@ GROUP BY ip`,
   // The IP addresses one visitor ID was seen on.
   visitor_ips: (q) => ({
     allSites: true,
-    sql: `SELECT ip, count(*) AS requests, count_if(is_page) AS pageviews,
+    sql: `SELECT ip, count(*) AS requests, count_if(is_html) AS pageviews,
   array_join(array_sort(array_agg(DISTINCT site)), ',') AS sites,
   ${TS('min(ts)')} AS first_seen, ${TS('max(ts)')} AS last_seen, max_by(ua, ts) AS last_ua, max_by(hints, ts) AS last_hints, max_by(country, ts) AS country, ${LAST_CITY},
   max_by(asn, ts) AS asn, bool_and(is_bot) AS is_bot, ${REASON}
@@ -413,7 +422,7 @@ FROM v GROUP BY ua`,
   }),
   cookies: (q) => ({
     allSites: true,
-    sql: `SELECT visitor_id, count(*) AS requests, count_if(is_page) AS pageviews,
+    sql: `SELECT visitor_id, count(*) AS requests, count_if(is_html) AS pageviews,
   array_join(array_sort(array_agg(DISTINCT site)), ',') AS sites,
   ${TS('min(ts)')} AS first_seen, ${TS('max(ts)')} AS last_seen
 FROM v WHERE ${requireIp(q.ip)} AND visitor_id IS NOT NULL
@@ -448,7 +457,7 @@ function ipQueries(filters, ip, env = process.env) {
   const cte = base({ ...filters, site: 'all', country: null, bots: 'include' }, env);
   return {
     summary: `${cte}
-SELECT count(*) AS requests, count_if(is_page) AS pageviews,
+SELECT count(*) AS requests, count_if(is_html) AS pageviews,
   max_by(country, ts) AS country, count(DISTINCT country) AS countries, ${LAST_CITY}, max_by(asn, ts) AS asn,
   count(DISTINCT site) AS sites, count(DISTINCT date(ts)) AS days,
   ${TS('min(ts)')} AS first_seen, ${TS('max(ts)')} AS last_seen,
@@ -458,7 +467,7 @@ SELECT count(*) AS requests, count_if(is_page) AS pageviews,
   count(DISTINCT ua) AS user_agents, count_if(status >= 400) AS errors
 FROM v WHERE ${match}`,
     sites: `${cte}
-SELECT site, count(*) AS requests, count_if(is_page) AS pageviews,
+SELECT site, count(*) AS requests, count_if(is_html) AS pageviews,
   ${TS('min(ts)')} AS first_seen, ${TS('max(ts)')} AS last_seen
 FROM v WHERE ${match}
 GROUP BY site ORDER BY max(ts) DESC`,
@@ -476,7 +485,7 @@ function visitorQueries(filters, id, env = process.env) {
   const cte = base({ ...filters, site: 'all', country: null, bots: 'include' }, env);
   return {
     summary: `${cte}
-SELECT count(*) AS requests, count_if(is_page) AS pageviews,
+SELECT count(*) AS requests, count_if(is_html) AS pageviews,
   max_by(country, ts) AS country, count(DISTINCT country) AS countries, ${LAST_CITY}, max_by(asn, ts) AS asn,
   count(DISTINCT site) AS sites, count(DISTINCT date(ts)) AS days, count(DISTINCT ip) AS ips, max_by(ip, ts) AS last_ip,
   ${TS('min(ts)')} AS first_seen, ${TS('max(ts)')} AS last_seen,
@@ -485,7 +494,7 @@ SELECT count(*) AS requests, count_if(is_page) AS pageviews,
   count(DISTINCT ua) AS user_agents, count_if(status >= 400) AS errors
 FROM v WHERE ${match}`,
     sites: `${cte}
-SELECT site, count(*) AS requests, count_if(is_page) AS pageviews,
+SELECT site, count(*) AS requests, count_if(is_html) AS pageviews,
   ${TS('min(ts)')} AS first_seen, ${TS('max(ts)')} AS last_seen
 FROM v WHERE ${match}
 GROUP BY site ORDER BY max(ts) DESC`,
