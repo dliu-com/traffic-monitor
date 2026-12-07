@@ -1,10 +1,9 @@
-import { pageEventsSource } from '../lib/traffic-monitor-stack';
+import { pageEventsSource, pageScriptSource } from '../lib/traffic-monitor-stack';
 
 const SITES = [{ key: 'blog', host: 'blog.example.com' }, { key: 'cyy', host: 'cyy.example.com' }, { key: 'video', host: 'video.dliu.com' }];
-const ENDPOINT = 'https://traffic.example.com/t/e';
 
 function load() {
-  const code = pageEventsSource(SITES).split('__ENDPOINT__').join(ENDPOINT);
+  const code = pageEventsSource(SITES);
   const logged: string[] = [];
   expect(code).toContain("import cf from 'cloudfront';");
   const handler = new Function('cf', `${code.replace("import cf from 'cloudfront';", '')}\nreturn handler;`)({
@@ -37,6 +36,7 @@ const VIDEO_ORIGIN = { origin: 'https://video.dliu.com' };
 function runScript(body: string, performance?: unknown) {
   const listeners: Record<string, Array<(e?: unknown) => void>> = {};
   const timers: Array<() => void> = [];
+  const later: Array<() => void> = [];
   const frames: Array<() => void> = [];
   const pushed: string[] = [];
   const rejections: unknown[] = [];
@@ -66,14 +66,13 @@ function runScript(body: string, performance?: unknown) {
   process.on('unhandledRejection', onRejection);
   new Function('window', 'document', 'location', 'history', 'navigator', 'screen', 'performance', 'setInterval', 'setTimeout', 'Image', body)(
     window, document, location, history, navigator, { width: 390, height: 844 }, undefined,
-    (fn: () => void) => timers.push(fn), (fn: () => void) => frames.push(fn), function Image() { throw new Error('no images'); });
-  return { listeners, timers, frames, pushed, sent, history, location, rejections, done: () => process.off('unhandledRejection', onRejection) };
+    (fn: () => void) => timers.push(fn), (fn: () => void) => later.push(fn), function Image() { throw new Error('no images'); });
+  return { listeners, timers, later, frames, pushed, sent, history, location, rejections, done: () => process.off('unhandledRejection', onRejection) };
 }
 
 describe('page-events CloudFront function', () => {
   test('the page script never lets an error or a failed report reach the page', async () => {
-    const { handler } = load();
-    const page = runScript(handler(request('/t/s.js', {}, {}, {}, 'GET')).body);
+    const page = runScript(pageScriptSource());
     const fire = (type: string) => { for (const fn of page.listeners[type] || []) expect(() => fn()).not.toThrow(); };
     fire('scroll');
     fire('scroll');
@@ -86,35 +85,50 @@ describe('page-events CloudFront function', () => {
     fire('visibilitychange');
     await new Promise((resolve) => setTimeout(resolve, 10));
     page.done();
-    expect(page.sent.length).toBeGreaterThan(0);
-    expect(page.sent[0]).toContain('&p=%2Fa&');
+    for (const fn of page.later) expect(() => fn()).not.toThrow();
+    const reports = page.sent.filter((url) => url.includes('/t/e?'));
+    expect(reports.length).toBeGreaterThan(0);
+    expect(reports[0]).toContain('&p=%2Fa&');
+    expect(page.sent.some((url) => url === 'https://traffic.dliu.com/t/events?h=blog.example.com')).toBe(true);
     expect(page.rejections).toEqual([]);
   });
 
   test('the first view counts from when the page started loading, not when the script arrived', async () => {
     const { handler } = load();
     const performance = { now: () => 4200, getEntriesByType: () => [{ activationStart: 0 }] };
-    const page = runScript(handler(request('/t/s.js', {}, {}, {}, 'GET')).body, performance);
+    const page = runScript(pageScriptSource(), performance);
     for (const fn of page.listeners.scroll) fn();
     page.frames[0](); // the fake page's first layout read fails on purpose
     for (const fn of page.listeners.pagehide) fn();
     await new Promise((resolve) => setTimeout(resolve, 10));
     page.done();
-    expect(page.sent[0]).toMatch(/&t=4&/);
+    expect(page.sent.find((url) => url.includes('/t/e?'))).toMatch(/&t=4&/);
   });
 
   test('fits within the CloudFront Functions size limit', () => {
-    expect(Buffer.byteLength(load().code.split(ENDPOINT).join('https://traffic.dliu.com/t/e'))).toBeLessThan(10240);
+    expect(Buffer.byteLength(load().code)).toBeLessThan(10240);
   });
 
-  test('serves the page script with the report URL filled in', () => {
-    const { handler } = load();
-    const response = handler(request('/t/s.js', {}, {}, {}, 'GET'));
-    expect(response.statusCode).toBe(200);
-    expect(response.headers['content-type'].value).toMatch(/javascript/);
-    expect(response.body).toContain(ENDPOINT);
-    expect(response.body).not.toContain('__ENDPOINT__');
-    expect(() => new Function(response.body)).not.toThrow();
+  test('/t/events passes only a same-site text/plain POST of at most 32 KB to the collector', () => {
+    const { handler, logged } = load();
+    const ok = { origin: 'https://blog.example.com', 'content-type': 'text/plain;charset=UTF-8', 'content-length': '200' };
+    const pass = request('/t/events', { h: 'blog.example.com' }, ok);
+    expect(handler(pass)).toBe(pass.request);
+    // Referer is enough (some browsers omit Origin); the collector checks again.
+    const referer = request('/t/events', { h: 'blog.example.com' }, { referer: 'https://blog.example.com/x', 'content-type': 'text/plain' });
+    expect(handler(referer)).toBe(referer.request);
+    const cases: Array<[ReturnType<typeof request>, string]> = [
+      [request('/t/events', { h: 'blog.example.com' }, ok, {}, 'GET'), 'r.blog.method'],
+      [request('/t/events', { h: 'evil.example' }, ok), 'r.-.site'],
+      [request('/t/events', { h: 'blog.example.com' }, { ...ok, origin: 'https://cyy.example.com' }), 'r.blog.origin'],
+      [request('/t/events', { h: 'blog.example.com' }, { ...ok, 'content-type': 'application/json' }), 'r.blog.type'],
+      [request('/t/events', { h: 'blog.example.com' }, { ...ok, 'content-length': '40000' }), 'r.blog.size'],
+    ];
+    for (const [req, line] of cases) {
+      const response = handler(req);
+      expect(response.statusCode).toBe(204);
+      expect(logged.pop()).toBe(line);
+    }
   });
 
   test('logs a valid report with the visitor cookie and hex path', () => {
@@ -205,6 +219,8 @@ describe('page-events CloudFront function', () => {
     const { handler, logged } = load();
     expect(handler(request('/t/other', GOOD, ORIGIN)).statusCode).toBe(404);
     expect(handler(request('/t/s.js', {}, {}, {}, 'POST')).statusCode).toBe(404);
+    // The script itself is a file in the bucket now (behaviour t/s.js); the function never serves it.
+    expect(handler(request('/t/s.js', {}, {}, {}, 'GET')).statusCode).toBe(404);
     expect(logged).toEqual([]);
   });
 });

@@ -12,7 +12,9 @@ import {
   aws_events as events,
   aws_events_targets as eventTargets,
   aws_glue as glue,
+  aws_cloudwatch as cloudwatch,
   aws_iam as iam,
+  aws_kinesisfirehose as firehose,
   aws_lambda as lambda,
   aws_logs as logs,
   aws_route53 as route53,
@@ -36,15 +38,15 @@ const API_ROUTES: string[] = JSON.parse(fs.readFileSync(path.join(ROOT, 'lambda/
 const squeeze = (code: string) => code.split('\n').filter((line) => !/^\s*\/\//.test(line))
   .map((line) => line.trim()).filter(Boolean).join('\n');
 
-/**
- * The page-events CloudFront Function with its sites and the page script filled in. The script's report
- * URL is left as __ENDPOINT__, because the dashboard's domain is only known at deploy time.
- */
+/** The page-events CloudFront Function with its sites filled in. */
 export function pageEventsSource(sites: { key: string; host: string }[]): string {
-  const script = squeeze(fs.readFileSync(path.join(ROOT, 'functions/page-script.js'), 'utf8'));
   return squeeze(fs.readFileSync(path.join(ROOT, 'functions/page-events.js'), 'utf8'))
-    .replace('var SITES = __SITES__', () => `var SITES = ${JSON.stringify(Object.fromEntries(sites.map((s) => [s.host, s.key])))}`)
-    .replace('var SCRIPT = __SCRIPT__', () => `var SCRIPT = ${JSON.stringify(script)}`);
+    .replace('var SITES = __SITES__', () => `var SITES = ${JSON.stringify(Object.fromEntries(sites.map((s) => [s.host, s.key])))}`);
+}
+
+/** The page script (/t/s.js), served from the dashboard bucket. It finds its endpoints from its own URL. */
+export function pageScriptSource(): string {
+  return squeeze(fs.readFileSync(path.join(ROOT, 'functions/page-script.js'), 'utf8'));
 }
 
 export const GLUE_DATABASE = 'traffic';
@@ -56,6 +58,17 @@ export const GLUE_BOTS_TABLE = 'bot_ips';
 export const GLUE_REPUTATION_TABLE = 'ip_reputation';
 export const GLUE_CITIES_TABLE = 'ip_cities';
 export const GLUE_EVENTS_TABLE = 'page_events';
+// The collector's rich events (lambda/collector), JSON lines from Firehose under content/events/dt=YYYY-MM-DD/.
+export const GLUE_CONTENT_TABLE = 'content_events';
+export const CONTENT_PREFIX = 'content';
+export const CONTENT_COLUMNS: Array<[string, string]> = [
+  ['rt', 'string'], ['site', 'string'], ['ip', 'string'], ['country', 'string'], ['asn', 'string'], ['ua', 'string'],
+  ['vid', 'string'], ['vidst', 'string'], ['evid', 'string'], ['evidst', 'string'], ['test', 'boolean'],
+  ['pv', 'string'], ['e', 'string'], ['n', 'int'], ['ct', 'string'], ['cid', 'string'], ['sid', 'string'], ['d', 'string'],
+];
+// The signing key for dl_vid/dl_evid: a SecureString for the collector and the same value in the visitor
+// function's KeyValueStore (scripts/set-visitor-key.sh writes both).
+export const VISITOR_KEY_PARAMETER = '/traffic-monitor/visitor-key';
 // Page script reports (functions/page-events.js) are delivered here by the dashboard distribution's logging.
 export const EVENTS_PREFIX = 'events';
 // The dashboard distribution's log fields: no query string (sign-in callbacks carry codes) and no cookies.
@@ -134,6 +147,7 @@ export class TrafficMonitorStack extends Stack {
         { id: 'expire-abuseipdb-results', prefix: 'reputation/', expiration: Duration.days(180) },
         { id: 'expire-db-ip-cities', prefix: 'cities/dt=', expiration: Duration.days(props.retentionDays ?? 365) },
         { id: 'expire-page-events', prefix: `${EVENTS_PREFIX}/`, expiration: Duration.days(props.retentionDays ?? 365) },
+        { id: 'expire-content-events', prefix: `${CONTENT_PREFIX}/`, expiration: Duration.days(props.retentionDays ?? 365) },
         { id: 'expire-abuseipdb-runs', prefix: 'abuseipdb/runs/', expiration: Duration.days(120) },
         // The bot check's per-day counts are needed for 4 days (bots.js); bot-state/reputation.json is kept.
         { id: 'expire-bot-check-state', prefix: 'bot-state/dt=', expiration: Duration.days(7) },
@@ -184,13 +198,20 @@ export class TrafficMonitorStack extends Stack {
     logBucket.grantPut(partitioner, 'logs/*');
 
     // ---------- Visitor cookie (attached by each site at viewer-response) ----------
+    // The key that signs new visitor IDs lives in this store (scripts/set-visitor-key.sh); until it is set the
+    // function keeps issuing unsigned IDs.
+    const visitorKeys = new cloudfront.KeyValueStore(this, 'VisitorKeyStore', {
+      comment: 'dl_vid signing key',
+    });
     const visitorCode = fs.readFileSync(path.join(ROOT, 'functions/visitor-id.js'), 'utf8')
       .replace(/__COOKIE_DOMAIN__/g, () => rootDomain);
     const visitorFunction = new cloudfront.Function(this, 'VisitorIdFunction', {
       functionName: VISITOR_FUNCTION_NAME,
-      comment: 'Sets the dl_vid visitor cookie for traffic monitoring',
+      comment: 'Sets the signed dl_vid visitor cookie for traffic monitoring',
       runtime: cloudfront.FunctionRuntime.JS_2_0,
-      code: cloudfront.FunctionCode.fromInline(visitorCode),
+      keyValueStore: visitorKeys,
+      code: cloudfront.FunctionCode.fromInline(Fn.join('', visitorCode.split('__KVS_ID__')
+        .flatMap((part, i) => (i === 0 ? [part] : [visitorKeys.keyValueStoreId, part])))),
     });
     // CloudFront only adds CloudFront-Viewer-City to a request (and so to the visitor function's
     // event) when a policy on the behavior names it. Sites attach this to their default behavior.
@@ -360,10 +381,13 @@ export class TrafficMonitorStack extends Stack {
       },
     });
     eventsTable.addResourceDependency(database);
+    // The collector's events: one JSON object per line; `d` holds the event's own fields as a JSON string.
+    jsonTable('ContentEventsTable', GLUE_CONTENT_TABLE, `${CONTENT_PREFIX}/events`, CONTENT_COLUMNS);
     const glueResources = [
       this.formatArn({ service: 'glue', resource: 'catalog' }),
       this.formatArn({ service: 'glue', resource: 'database', resourceName: GLUE_DATABASE }),
-      ...[GLUE_TABLE, GLUE_ARCHIVE_TABLE, GLUE_BOTS_TABLE, GLUE_REPUTATION_TABLE, GLUE_CITIES_TABLE, GLUE_EVENTS_TABLE].map((name) =>
+      ...[GLUE_TABLE, GLUE_ARCHIVE_TABLE, GLUE_BOTS_TABLE, GLUE_REPUTATION_TABLE, GLUE_CITIES_TABLE, GLUE_EVENTS_TABLE,
+        GLUE_CONTENT_TABLE].map((name) =>
         this.formatArn({ service: 'glue', resource: 'table', resourceName: `${GLUE_DATABASE}/${name}` })),
     ];
 
@@ -406,6 +430,7 @@ export class TrafficMonitorStack extends Stack {
         GLUE_REPUTATION_TABLE,
         GLUE_CITIES_TABLE,
         GLUE_EVENTS_TABLE,
+        GLUE_CONTENT_TABLE,
         ATHENA_WORKGROUP,
         PARAMETER_PREFIX,
         TENANT_PARAMETER,
@@ -443,6 +468,7 @@ export class TrafficMonitorStack extends Stack {
     dashboardHandler.addToRolePolicy(athenaQuery);
     logBucket.grantRead(dashboardHandler, 'logs/*');
     logBucket.grantRead(dashboardHandler, 'archive/*');
+    logBucket.grantRead(dashboardHandler, `${CONTENT_PREFIX}/events/*`);
     logBucket.grantRead(dashboardHandler, HOSTING_KEY);
     logBucket.grantRead(dashboardHandler, 'bots/*');
     logBucket.grantRead(dashboardHandler, 'reputation/*');
@@ -738,12 +764,125 @@ export class TrafficMonitorStack extends Stack {
       code: cloudfront.FunctionCode.fromFile({ filePath: path.join(ROOT, 'functions/dashboard-pages.js') }),
     });
 
-    // The page script and its page/video reports (functions/page-events.js), answered at the edge; nothing reaches the origin.
+    // The legacy page/video reports (/t/e, /t/v), answered and logged at the edge, and the cheap checks in front
+    // of the collector (/t/events), which only lets a POST through from a known site (functions/page-events.js).
     const pageEventsFunction = new cloudfront.Function(this, 'PageEventsFunction', {
-      comment: 'Serves the page script (/t/s.js) and logs page (/t/e) and video (/t/v) reports',
+      comment: 'Logs page (/t/e) and video (/t/v) reports; checks /t/events before the collector',
       runtime: cloudfront.FunctionRuntime.JS_2_0,
-      code: cloudfront.FunctionCode.fromInline(Fn.join('', pageEventsSource(props.sites).split('__ENDPOINT__')
-        .flatMap((part, i) => (i === 0 ? [part] : ['https://', domainName, '/t/e', part])))),
+      code: cloudfront.FunctionCode.fromInline(pageEventsSource(props.sites)),
+    });
+
+    // ---------- Content event collector (/t/events) ----------
+    // Firehose batches the events into S3 (5 minutes or 5 MB), so a busy page costs one PUT per batch, not per event.
+    const firehoseRole = new iam.Role(this, 'ContentFirehoseRole', {
+      assumedBy: new iam.ServicePrincipal('firehose.amazonaws.com'),
+    });
+    logBucket.grantPut(firehoseRole, `${CONTENT_PREFIX}/*`);
+    firehoseRole.addToPolicy(new iam.PolicyStatement({
+      actions: ['s3:AbortMultipartUpload', 's3:GetBucketLocation', 's3:ListBucket', 's3:ListBucketMultipartUploads'],
+      resources: [logBucket.bucketArn, logBucket.arnForObjects(`${CONTENT_PREFIX}/*`)],
+    }));
+    const stream = new firehose.CfnDeliveryStream(this, 'ContentEventsStream', {
+      deliveryStreamType: 'DirectPut',
+      extendedS3DestinationConfiguration: {
+        bucketArn: logBucket.bucketArn,
+        roleArn: firehoseRole.roleArn,
+        prefix: `${CONTENT_PREFIX}/events/dt=!{timestamp:yyyy-MM-dd}/`,
+        errorOutputPrefix: `${CONTENT_PREFIX}/errors/!{firehose:error-output-type}/dt=!{timestamp:yyyy-MM-dd}/`,
+        bufferingHints: { intervalInSeconds: 300, sizeInMBs: 5 },
+        compressionFormat: 'GZIP',
+      },
+    });
+    stream.node.addDependency(firehoseRole);
+
+    // CloudFront adds this header on the way to the collector; a direct call to the function URL lacks it and gets
+    // 403. It is the stack's random ID, which is not published anywhere.
+    const originSecret = Fn.select(2, Fn.split('/', this.stackId));
+    const collector = new lambda.Function(this, 'ContentCollector', {
+      runtime: lambda.Runtime.NODEJS_22_X,
+      handler: 'index.handler',
+      code: lambda.Code.fromAsset(path.join(ROOT, 'lambda/collector')),
+      timeout: Duration.seconds(10),
+      memorySize: 256,
+      // Caps cost and the share of the account's concurrency a flood can take: calls over the limit get 429 at the
+      // function URL (the browser ignores it; nothing waits for the answer).
+      reservedConcurrentExecutions: 5,
+      description: 'Checks and records content events from the page script (/t/events)',
+      environment: {
+        SITES: props.sites.map((s) => `${s.key}=${s.host}`).join(','),
+        STREAM_NAME: stream.ref,
+        FALLBACK_BUCKET: logBucket.bucketName,
+        ORIGIN_SECRET: originSecret,
+        VISITOR_KEY_PARAMETER,
+      },
+      logGroup: new logs.LogGroup(this, 'CollectorLogs', {
+        retention: logs.RetentionDays.THREE_MONTHS,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
+    });
+    collector.addToRolePolicy(new iam.PolicyStatement({ actions: ['firehose:PutRecord'], resources: [stream.attrArn] }));
+    collector.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['ssm:GetParameter'],
+      resources: [this.formatArn({ service: 'ssm', resource: 'parameter', resourceName: VISITOR_KEY_PARAMETER.slice(1) })],
+    }));
+    collector.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['kms:Decrypt'],
+      resources: ['*'],
+      conditions: { StringEquals: { 'kms:ViaService': `ssm.${this.region}.amazonaws.com` } },
+    }));
+    logBucket.grantPut(collector, `${CONTENT_PREFIX}/failed/*`);
+    const collectorUrl = collector.addFunctionUrl({ authType: lambda.FunctionUrlAuthType.NONE });
+    // Function URLs need both permissions; CDK adds only InvokeFunctionUrl. The header check above keeps it private.
+    collector.addPermission('PublicInvokeViaUrl', {
+      principal: new iam.AnyPrincipal(),
+      action: 'lambda:InvokeFunction',
+      invokedViaFunctionUrl: true,
+    });
+    const collectorPolicy = new cloudfront.OriginRequestPolicy(this, 'CollectorOriginRequestPolicy', {
+      comment: 'traffic /t/events: the visitor cookies, viewer facts and the site parameter',
+      headerBehavior: cloudfront.OriginRequestHeaderBehavior.allowList('CloudFront-Viewer-Address', 'CloudFront-Viewer-Country',
+        'CloudFront-Viewer-ASN', 'User-Agent', 'Origin'),
+      cookieBehavior: cloudfront.OriginRequestCookieBehavior.allowList('dl_vid', 'dl_evid'),
+      queryStringBehavior: cloudfront.OriginRequestQueryStringBehavior.allowList('h'),
+    });
+
+    // Monitoring: Failed means events were lost (Firehose and the S3 fallback both failed); Rejected spikes mean a
+    // broken producer or abuse; throttles mean the concurrency cap is reached.
+    const collectorMetric = (name: string) => new cloudwatch.Metric({
+      namespace: 'DliuTraffic/Collector', metricName: name, statistic: 'Sum', period: Duration.minutes(5),
+    });
+    new cloudwatch.Alarm(this, 'CollectorFailedAlarm', {
+      alarmDescription: 'Content events were lost: Firehose and the S3 fallback both failed',
+      metric: collectorMetric('Failed'),
+      threshold: 1,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    new cloudwatch.Alarm(this, 'CollectorErrorsAlarm', {
+      alarmDescription: 'The content collector Lambda is failing or throttled',
+      metric: new cloudwatch.MathExpression({
+        expression: 'e + t',
+        usingMetrics: { e: collector.metricErrors({ period: Duration.minutes(5) }), t: collector.metricThrottles({ period: Duration.minutes(5) }) },
+        period: Duration.minutes(5),
+      }),
+      threshold: 10,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    // A cost guard: about 100,000 calls a day is far above today's traffic and still costs well under $1 a day.
+    new cloudwatch.Alarm(this, 'CollectorVolumeAlarm', {
+      alarmDescription: 'Unusually many /t/events calls (cost guard): over 100,000 in a day',
+      metric: collector.metricInvocations({ period: Duration.days(1) }),
+      threshold: 100000,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    new cloudwatch.Alarm(this, 'CollectorRejectedAlarm', {
+      alarmDescription: 'Many content events rejected: a broken producer or junk traffic',
+      metric: collectorMetric('Rejected'),
+      threshold: 500,
+      evaluationPeriods: 1,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
 
     const siteOrigin = origins.S3BucketOrigin.withOriginAccessControl(siteBucket);
@@ -763,7 +902,27 @@ export class TrafficMonitorStack extends Stack {
         'api/*': { ...lambdaBehavior, allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL },
         'auth/*': lambdaBehavior,
         health: healthBehavior,
-        // The page script and its page/video beacons (sendBeacon POSTs); the function answers every request itself.
+        // The page script, a file in the bucket; sites load it on every page, so the edge keeps it.
+        't/s.js': {
+          origin: siteOrigin,
+          allowedMethods: cloudfront.AllowedMethods.ALLOW_GET_HEAD,
+          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
+          cachePolicy: cloudfront.CachePolicy.CACHING_OPTIMIZED,
+          compress: true,
+        },
+        // Content events: checked by the page-events function, then recorded by the collector.
+        't/events': {
+          origin: new origins.FunctionUrlOrigin(collectorUrl, {
+            readTimeout: Duration.seconds(10),
+            customHeaders: { 'x-dl-origin': originSecret },
+          }),
+          allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
+          viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.HTTPS_ONLY,
+          cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+          originRequestPolicy: collectorPolicy,
+          functionAssociations: [{ function: pageEventsFunction, eventType: cloudfront.FunctionEventType.VIEWER_REQUEST }],
+        },
+        // The legacy page/video beacons (sendBeacon POSTs); the function answers every request itself.
         't/*': {
           origin: siteOrigin,
           allowedMethods: cloudfront.AllowedMethods.ALLOW_ALL,
@@ -816,9 +975,22 @@ export class TrafficMonitorStack extends Stack {
       destinationBucket: siteBucket,
       distribution,
       distributionPaths: ['/*'],
-      exclude: ['stats/*', '*.html', '*.md'],
+      exclude: ['stats/*', 't/*', '*.html', '*.md'],
       cacheControl: [s3deploy.CacheControl.setPublic(), s3deploy.CacheControl.maxAge(Duration.seconds(0)),
         s3deploy.CacheControl.mustRevalidate(), s3deploy.CacheControl.sMaxAge(Duration.days(1))],
+    });
+
+    // The page script: an hour at the edge and in browsers, so a change reaches every page within about an hour.
+    new s3deploy.BucketDeployment(this, 'PageScript', {
+      sources: [s3deploy.Source.data('t/s.js', pageScriptSource())],
+      destinationBucket: siteBucket,
+      prune: false,
+      exclude: ['*'],
+      include: ['t/s.js'],
+      distribution,
+      distributionPaths: ['/t/s.js'],
+      contentType: 'application/javascript; charset=utf-8',
+      cacheControl: [s3deploy.CacheControl.setPublic(), s3deploy.CacheControl.maxAge(Duration.hours(1))],
     });
 
     // /docs/health.md (web/docs-health.md) for machines, as Markdown; revalidated on every load like the pages.
@@ -861,6 +1033,9 @@ export class TrafficMonitorStack extends Stack {
       description: 'Origin request policy to attach on each site default behavior so the visitor function can log the city.',
     });
     new CfnOutput(this, 'DashboardUrl', { value: siteUrl });
+    new CfnOutput(this, 'VisitorKeyStoreArn', { value: visitorKeys.keyValueStoreArn });
+    new CfnOutput(this, 'CollectorFunctionName', { value: collector.functionName });
+    new CfnOutput(this, 'ContentStreamName', { value: stream.ref });
     new CfnOutput(this, 'AuthRedirectUri', { value: Fn.join('', [siteUrl, '/auth/callback']) });
     new CfnOutput(this, 'AthenaWorkGroup', { value: workGroup.name });
     new CfnOutput(this, 'DashboardFunctionName', { value: dashboardHandler.functionName });

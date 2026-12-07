@@ -197,6 +197,44 @@
         "问网站上次机器人检查是什么时候完成的，以及它用的托管网络列表有多旧。",
         "Asks the site when the bot check last finished and how old its list of hosting networks is."
       ]
+    },
+    {
+      "key": "content-collector",
+      "name": [
+        "内容事件收集",
+        "Content collector"
+      ],
+      "critical": false,
+      "what": [
+        "各网站发来的文章阅读和视频播放事件被校验并保存下来。",
+        "Article reading and video playback events the sites send are checked and stored."
+      ],
+      "down": [
+        "私人的文章和视频报告不再更新；访客自己看不出区别，页面和视频照常工作。",
+        "The private article and video reports stop updating; visitors notice nothing, and pages and videos keep working."
+      ],
+      "health": {
+        "reads": [
+          "收集函数最近 3 小时和 24 小时丢失的事件数，以及 24 小时内保存的事件数（CloudWatch GetMetricStatistics，三次读取）",
+          "How many events the collector lost in the last 3 and 24 hours, and how many it stored in the last 24 hours (CloudWatch GetMetricStatistics, three reads)"
+        ],
+        "pass": [
+          "没有丢失，且 24 小时内有事件",
+          "Nothing lost, and events arrived in the last 24 hours"
+        ],
+        "warn": [
+          "3–24 小时前丢失过，或 24 小时内没有任何事件",
+          "Events were lost 3–24 hours ago, or none arrived in 24 hours"
+        ],
+        "fail": [
+          "3 小时内丢失过事件，或读取失败",
+          "Events were lost in the last 3 hours, or the read fails"
+        ]
+      },
+      "tested": [
+        "问网站最近有没有收到并保存内容事件，有没有丢失任何事件。",
+        "Asks the site whether it has recently received and stored content events, and whether it lost any."
+      ]
     }
   ],
   "checks": [

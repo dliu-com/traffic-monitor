@@ -1,7 +1,7 @@
 AWS_REGION ?= eu-west-1
 STACK_NAME ?= TrafficMonitor
 
-.PHONY: install test synth diff deploy update-hosting update-cities classify-bots public-stats compact-logs set-secrets set-abuseipdb-key outputs health-docs
+.PHONY: install test synth diff deploy update-hosting update-cities classify-bots public-stats compact-logs set-secrets set-abuseipdb-key set-visitor-key outputs health-docs
 
 install:
 	npm ci
@@ -74,6 +74,9 @@ set-secrets:
 
 set-abuseipdb-key:
 	AWS_REGION=$(AWS_REGION) scripts/set-abuseipdb-key.sh
+
+set-visitor-key:
+	AWS_REGION=$(AWS_REGION) STACK_NAME=$(STACK_NAME) scripts/set-visitor-key.sh
 
 outputs:
 	aws cloudformation describe-stacks --region $(AWS_REGION) --stack-name $(STACK_NAME) \

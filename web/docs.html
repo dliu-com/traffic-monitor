@@ -61,8 +61,8 @@
       <p class="lead" data-zh="status.dliu.com 每 15 分钟以游客身份（不登录）访问一次本网站，分别从爱尔兰、弗吉尼亚和东京出发：打开公开页面，再请网站自己检查存储和定时任务，然后把每项功能记为正常、变慢或故障。它还每小时从中国大陆（通过 Globalping 探针）检查一次首页和 /health。">Every 15 minutes status.dliu.com visits this site as a guest, without signing in, from Ireland, Virginia and Tokyo. It opens the public pages, asks the site to check its own storage and scheduled jobs, then marks each function as working, slow or not working. It also checks the home page and /health from mainland China every hour, through Globalping probes.</p>
 
       <div class="dg-stats">
-        <div class="dg-stat" data-icon="check"><span class="dg-text"><strong data-zh="6">6</strong><small data-zh="项功能被测试">functions tested</small></span></div>
-        <div class="dg-stat" data-icon="filter"><span class="dg-text"><strong data-zh="12">12</strong><small data-zh="项检查">checks</small></span></div>
+        <div class="dg-stat" data-icon="check"><span class="dg-text"><strong data-zh="7">7</strong><small data-zh="项功能被测试">functions tested</small></span></div>
+        <div class="dg-stat" data-icon="filter"><span class="dg-text"><strong data-zh="13">13</strong><small data-zh="项检查">checks</small></span></div>
         <div class="dg-stat" data-icon="clock"><span class="dg-text"><strong data-zh="15 分钟">15 min</strong><small data-zh="检查一次">between test runs</small></span></div>
         <div class="dg-stat" data-icon="pin"><span class="dg-text"><strong data-zh="4">4</strong><small data-zh="个地点：爱尔兰、弗吉尼亚、东京；中国大陆每小时一次">places: Ireland, Virginia, Tokyo; mainland China hourly</small></span></div>
       </div>
@@ -107,18 +107,20 @@
 <tr><td data-zh="Microsoft 登录">Microsoft sign-in</td><td data-zh="“登录”会转到 Microsoft，未登录时私人数据保持锁定。">Sign in takes you to Microsoft, and private data stays locked until you do.</td><td data-zh="点“登录”，确认会转到 Microsoft；不登录去要私人数据，确认被拒绝；再问网站能否读取它的登录设置。">Clicks Sign in and checks it goes to Microsoft, asks for private data without signing in and checks it is refused, then asks the site whether it can read its sign-in settings.</td><td data-zh="/auth/login、/api/me、/health">/auth/login, /api/me, /health</td><td data-zh="网站主人无法登录查看完整仪表板；游客不受影响。">The owner can't sign in to see the full dashboard; guests notice nothing.</td></tr>
 <tr><td data-zh="请求记录">Request logging</td><td data-zh="每个网站的每次访问都被及时记录下来。">Every visit to every site is recorded as it happens.</td><td data-zh="问网站最近 3 小时有没有整理过新的访问记录。">Asks the site whether it filed any new visit records in the last 3 hours.</td><td data-zh="/health">/health</td><td data-zh="新的访问不再被记录，仪表板停在过去。">New visits stop being recorded and the dashboard stands still.</td></tr>
 <tr><td data-zh="机器人检查">Bot check</td><td data-zh="机器人被认出来，不会算作真人访客。">Bots are recognised, so they aren't counted as people.</td><td data-zh="问网站上次机器人检查是什么时候完成的，以及它用的托管网络列表有多旧。">Asks the site when the bot check last finished and how old its list of hosting networks is.</td><td data-zh="/health">/health</td><td data-zh="机器人被算作真人，访问人数虚高。">Bots get counted as people, so visitor numbers run high.</td></tr>
+<tr><td data-zh="内容事件收集">Content collector</td><td data-zh="各网站发来的文章阅读和视频播放事件被校验并保存下来。">Article reading and video playback events the sites send are checked and stored.</td><td data-zh="问网站最近有没有收到并保存内容事件，有没有丢失任何事件。">Asks the site whether it has recently received and stored content events, and whether it lost any.</td><td data-zh="/health">/health</td><td data-zh="私人的文章和视频报告不再更新；访客自己看不出区别，页面和视频照常工作。">The private article and video reports stop updating; visitors notice nothing, and pages and videos keep working.</td></tr>
 </tbody>
 </table></div>
       <p data-zh="“页面”或“请求记录”出故障时，整个网站算作宕机；其他功能出故障时，网站算作部分可用。">The site counts as down when Pages or Request logging stops working; when anything else stops working it counts as partly working.</p>
 
       <figure class="dg chart health-chart"><figcaption data-zh="每项功能有几项检查">How many checks each function has</figcaption>
-        <svg viewBox="0 0 600 204" role="img" aria-label="Checks per function" data-zh-label="每项功能的检查数">
+        <svg viewBox="0 0 600 238" role="img" aria-label="Checks per function" data-zh-label="每项功能的检查数">
         <text class="axis" x="170" y="21" text-anchor="end" data-zh="页面">Pages</text><rect class="bar" x="180" y="6" width="360" height="22" rx="4"/><text class="axis" x="548" y="21">4</text>
         <text class="axis" x="170" y="55" text-anchor="end" data-zh="公开统计">Public statistics</text><rect class="bar" x="180" y="40" width="180" height="22" rx="4"/><text class="axis" x="368" y="55">2</text>
         <text class="axis" x="170" y="89" text-anchor="end" data-zh="页面脚本">Page script</text><rect class="bar" x="180" y="74" width="90" height="22" rx="4"/><text class="axis" x="278" y="89">1</text>
         <text class="axis" x="170" y="123" text-anchor="end" data-zh="Microsoft 登录">Microsoft sign-in</text><rect class="bar" x="180" y="108" width="270" height="22" rx="4"/><text class="axis" x="458" y="123">3</text>
         <text class="axis" x="170" y="157" text-anchor="end" data-zh="请求记录">Request logging</text><rect class="bar" x="180" y="142" width="90" height="22" rx="4"/><text class="axis" x="278" y="157">1</text>
         <text class="axis" x="170" y="191" text-anchor="end" data-zh="机器人检查">Bot check</text><rect class="bar" x="180" y="176" width="90" height="22" rx="4"/><text class="axis" x="278" y="191">1</text>
+        <text class="axis" x="170" y="225" text-anchor="end" data-zh="内容事件收集">Content collector</text><rect class="bar" x="180" y="210" width="90" height="22" rx="4"/><text class="axis" x="278" y="225">1</text>
         </svg>
       </figure>
 

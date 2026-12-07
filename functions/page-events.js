@@ -1,15 +1,18 @@
-// CloudFront Function (cloudfront-js-2.0), viewer-request, on the t/* behavior of the dashboard distribution.
-//   GET /t/s.js  - the page script (page-script.js, inserted at deploy time as __SCRIPT__)
-//   /t/e?...     - a page script report: checked, logged (viewer-request-log-data) and answered with 204
+// CloudFront Function (cloudfront-js-2.0), viewer-request, on the t/* and t/events behaviors of the dashboard
+// distribution. (The page script, /t/s.js, is a file in the site bucket with a behavior of its own.)
+//   /t/e?...      - a page script report: checked, logged (viewer-request-log-data) and answered with 204
 //   POST /t/v?... - an anonymous video audience report, checked and logged the same way
-// Nothing reaches the origin. A report is logged as
+//   POST /t/events?h=<host> - a batch of page script events (JSON). Functions cannot read a body, so this only
+//                   checks what it can (method, content type, size, a known site, Origin/Referer on that site)
+//                   and passes the request on to the collector Lambda, which validates the body. A request that
+//                   fails is answered here with 204 and logged as r.<site or ->.<reason>.
+// Nothing else reaches the origin. A report is logged as
 //   1.<page view>.<report number>.<site>.<dl_vid or empty>.<seconds visible>.<scroll %>.<screen>.<load ms>.<errors>.<hex of the path>
 // A video report is logged as
 //   2.<playback session>.<report number>.<video id>.<source>.<cumulative watch seconds>
 // using only characters CloudFront leaves alone in log fields; anything that fails a check is not logged.
 import cf from 'cloudfront';
 
-var SCRIPT = __SCRIPT__;
 // Host name -> site key, from config/sites.json.
 var SITES = __SITES__;
 
@@ -87,29 +90,40 @@ function videoReport(request) {
   return ['2', sid, seq, video, source, seconds].join('.');
 }
 
+var MAX_BODY = 32768;
+
+function eventsCheck(request) {
+  var host = param(request, 'h').toLowerCase();
+  var site = Object.prototype.hasOwnProperty.call(SITES, host) ? SITES[host] : null;
+  if (request.method !== 'POST') return [site, 'method'];
+  if (!site) return [null, 'site'];
+  if (!fromSite(request, host)) return [site, 'origin'];
+  var type = request.headers['content-type'];
+  if (!type || !/^text\/plain(;|$)/i.test(type.value)) return [site, 'type'];
+  var length = request.headers['content-length'];
+  if (length && !(int(length.value, MAX_BODY) > 0)) return [site, 'size'];
+  return [site, ''];
+}
+
+var NO_CONTENT = { statusCode: 204, statusDescription: 'No Content', headers: { 'cache-control': { value: 'no-store' } } };
+
 function handler(event) {
   var request = event.request;
-  if (request.uri === '/t/s.js' && (request.method === 'GET' || request.method === 'HEAD')) {
-    return {
-      statusCode: 200,
-      statusDescription: 'OK',
-      headers: {
-        'content-type': { value: 'application/javascript; charset=utf-8' },
-        'cache-control': { value: 'public, max-age=3600' },
-        'x-content-type-options': { value: 'nosniff' },
-      },
-      body: SCRIPT,
-    };
+  if (request.uri === '/t/events') {
+    var check = eventsCheck(request);
+    if (!check[1]) return request;
+    cf.logCustomData('r.' + (check[0] || '-') + '.' + check[1]);
+    return NO_CONTENT;
   }
   if (request.uri === '/t/e') {
     var line = report(request);
     if (line) cf.logCustomData(line);
-    return { statusCode: 204, statusDescription: 'No Content', headers: { 'cache-control': { value: 'no-store' } } };
+    return NO_CONTENT;
   }
   if (request.uri === '/t/v') {
     var videoLine = videoReport(request);
     if (videoLine) cf.logCustomData(videoLine);
-    return { statusCode: 204, statusDescription: 'No Content', headers: { 'cache-control': { value: 'no-store' } } };
+    return NO_CONTENT;
   }
   return { statusCode: 404, statusDescription: 'Not Found', headers: { 'cache-control': { value: 'no-store' } } };
 }

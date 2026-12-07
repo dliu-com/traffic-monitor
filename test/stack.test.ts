@@ -24,7 +24,7 @@ test('log bucket allows CloudFront ACL-based delivery and expires logs after a y
 
 test('every CloudWatch log group keeps logs for 90 days', () => {
   const groups = Object.values(template.findResources('AWS::Logs::LogGroup'));
-  expect(groups).toHaveLength(7);
+  expect(groups).toHaveLength(8);
   for (const group of groups) expect(group.Properties.RetentionInDays).toBe(90);
 });
 
@@ -71,7 +71,7 @@ test('dashboard files are revalidated on every load so deploys show at once', ()
   });
   // Scripts and styles are also kept at the edge for a day; every deploy invalidates it.
   template.hasResourceProperties('Custom::CDKBucketDeployment', {
-    Exclude: ['stats/*', '*.html', '*.md'],
+    Exclude: ['stats/*', 't/*', '*.html', '*.md'],
     SystemMetadata: { 'cache-control': 'public, max-age=0, must-revalidate, s-maxage=86400' },
     DistributionPaths: ['/*'],
   });
@@ -319,13 +319,13 @@ test('daily bot check: tables, schedule and least-privilege access', () => {
   expect(policies).toContain('/bots/status.json');
 });
 
-test('only the api and page-script behaviours accept POST', () => {
+test('only the api, collector and legacy beacon behaviours accept POST', () => {
   const [dist] = Object.values(template.findResources('AWS::CloudFront::Distribution', { Properties: { DistributionConfig: { Comment: 'traffic dashboard' } } })) as any[];
   const config = dist.Properties.DistributionConfig;
   const api = config.CacheBehaviors.find((b: any) => b.PathPattern === 'api/*');
   expect(api.AllowedMethods).toEqual(expect.arrayContaining(['POST']));
   expect(config.DefaultCacheBehavior.AllowedMethods || ['GET', 'HEAD']).not.toContain('POST');
-  for (const b of config.CacheBehaviors.filter((b: any) => !['api/*', 't/*'].includes(b.PathPattern))) {
+  for (const b of config.CacheBehaviors.filter((b: any) => !['api/*', 't/*', 't/events'].includes(b.PathPattern))) {
     expect(b.AllowedMethods || []).not.toContain('POST');
   }
   // t/* posts only reach the page-events function, which answers every request itself.
@@ -333,11 +333,57 @@ test('only the api and page-script behaviours accept POST', () => {
   expect(t.FunctionAssociations).toEqual([expect.objectContaining({ EventType: 'viewer-request' })]);
   expect(t.CachePolicyId).toBe('4135ea2d-6df8-44a3-9df3-4b5a84be39ad');
   expect(t.ViewerProtocolPolicy).toBe('https-only');
+  // t/events passes the same function's checks before reaching the collector; t/s.js is a cached file.
+  const events = config.CacheBehaviors.find((b: any) => b.PathPattern === 't/events');
+  expect(events.FunctionAssociations).toEqual(t.FunctionAssociations);
+  expect(events.CachePolicyId).toBe('4135ea2d-6df8-44a3-9df3-4b5a84be39ad');
+  const script = config.CacheBehaviors.find((b: any) => b.PathPattern === 't/s.js');
+  expect(script.AllowedMethods || ['GET', 'HEAD']).not.toContain('POST');
+  expect(script.FunctionAssociations).toBeUndefined();
+  // More specific patterns must come first, or t/* would catch them.
+  const order = config.CacheBehaviors.map((b: any) => b.PathPattern);
+  expect(order.indexOf('t/events')).toBeLessThan(order.indexOf('t/*'));
+  expect(order.indexOf('t/s.js')).toBeLessThan(order.indexOf('t/*'));
+});
+
+test('content collector: capped Lambda behind a secret header, Firehose to content/, alarms and a key store', () => {
+  template.hasResourceProperties('AWS::Lambda::Function', {
+    Description: Match.stringLikeRegexp('/t/events'),
+    ReservedConcurrentExecutions: 5,
+    MemorySize: 256,
+    Timeout: 10,
+    Environment: { Variables: Match.objectLike({ VISITOR_KEY_PARAMETER: '/traffic-monitor/visitor-key', ORIGIN_SECRET: Match.anyValue() }) },
+  });
+  template.hasResourceProperties('AWS::KinesisFirehose::DeliveryStream', {
+    ExtendedS3DestinationConfiguration: Match.objectLike({
+      Prefix: 'content/events/dt=!{timestamp:yyyy-MM-dd}/', CompressionFormat: 'GZIP',
+    }),
+  });
+  template.hasResourceProperties('AWS::Glue::Table', {
+    TableInput: Match.objectLike({ Name: 'content_events', Parameters: Match.objectLike({ 'projection.dt.format': 'yyyy-MM-dd' }) }),
+  });
+  template.hasResourceProperties('AWS::S3::Bucket', {
+    LifecycleConfiguration: { Rules: Match.arrayWith([Match.objectLike({ Prefix: 'content/', ExpirationInDays: 365 })]) },
+  });
+  template.resourceCountIs('AWS::CloudFront::KeyValueStore', 1);
+  template.hasResourceProperties('AWS::CloudFront::Function', {
+    Name: 'dliu-visitor-id', FunctionConfig: Match.objectLike({ KeyValueStoreAssociations: Match.anyValue() }),
+  });
+  template.hasResourceProperties('AWS::CloudFront::OriginRequestPolicy', {
+    OriginRequestPolicyConfig: Match.objectLike({
+      CookiesConfig: { CookieBehavior: 'whitelist', Cookies: ['dl_vid', 'dl_evid'] },
+      QueryStringsConfig: { QueryStringBehavior: 'whitelist', QueryStrings: ['h'] },
+    }),
+  });
+  const alarms = JSON.stringify(template.findResources('AWS::CloudWatch::Alarm'));
+  for (const name of ['Failed', 'Rejected']) expect(alarms).toContain(`"MetricName":"${name}"`);
+  // The page script is its own deployment that never prunes, and the assets deployment leaves t/ alone.
+  template.hasResourceProperties('Custom::CDKBucketDeployment', { Prune: false, Include: ['t/s.js'], DistributionPaths: ['/t/s.js'] });
 });
 
 test('page events: function, JSON log table, delivery write access and dashboard read access', () => {
   template.hasResourceProperties('AWS::CloudFront::Function', {
-    FunctionConfig: Match.objectLike({ Runtime: 'cloudfront-js-2.0', Comment: Match.stringLikeRegexp('page script') }),
+    FunctionConfig: Match.objectLike({ Runtime: 'cloudfront-js-2.0', Comment: Match.stringLikeRegexp('/t/events') }),
   });
   template.hasResourceProperties('AWS::Glue::Table', {
     TableInput: Match.objectLike({

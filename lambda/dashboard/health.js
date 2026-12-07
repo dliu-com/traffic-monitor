@@ -17,6 +17,7 @@ const FUNCTIONS = [
   { key: 'signin', name: 'Microsoft sign-in' },
   { key: 'logging', name: 'Request logging' },
   { key: 'bot-check', name: 'Bot check' },
+  { key: 'content-collector', name: 'Content collector' },
 ];
 
 const worst = (...statuses) => statuses.reduce((a, b) => (RANK[b] > RANK[a] ? b : a), 'pass');
@@ -77,6 +78,28 @@ const CHECKS = {
     const failed = run.state === 'failed' ? { status: 'warn', output: 'last run failed' } : { status: 'pass' };
     const hosting = hostingTime ? byAge(hostingTime, now, 8 * DAY, null) : { status: 'warn', output: 'read failed' };
     return [last, failed, hosting].reduce((a, b) => (RANK[b.status] > RANK[a.status] ? b : a));
+  },
+  // The content collector (POST /t/events) counts what it stored and what it could store nowhere (neither Firehose
+  // nor the S3 fallback). Any loss in 3 hours fails; older loss in the last day, or no events at all in a day while
+  // the sites are sending them, warns.
+  'content-collector': async ({ cloudwatch, now }) => {
+    const { GetMetricStatisticsCommand } = require('@aws-sdk/client-cloudwatch');
+    const sum = async (name, hours) => {
+      const result = await cloudwatch.send(new GetMetricStatisticsCommand({
+        Namespace: 'DliuTraffic/Collector',
+        MetricName: name,
+        StartTime: new Date(now - hours * HOUR),
+        EndTime: new Date(now),
+        Period: hours * HOUR,
+        Statistics: ['Sum'],
+      }));
+      return (result.Datapoints || []).reduce((total, point) => total + (point.Sum || 0), 0);
+    };
+    const [failedRecently, failedToday, acceptedToday] = await Promise.all([sum('Failed', 3), sum('Failed', 24), sum('Accepted', 24)]);
+    if (failedRecently > 0) return { status: 'fail', output: 'events lost' };
+    if (failedToday > 0) return { status: 'warn', output: 'events lost earlier' };
+    if (acceptedToday === 0) return { status: 'warn', output: 'no recent events' };
+    return { status: 'pass' };
   },
   // Guests' statistics are rewritten daily at 02:00 UTC.
   'public-stats': async ({ s3, now }) => byAge(await lastModified(s3, process.env.SITE_BUCKET, 'stats/7d.json'), now, 26 * HOUR, 50 * HOUR),

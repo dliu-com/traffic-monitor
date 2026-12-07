@@ -16,7 +16,7 @@ const HOUR = 3600 * 1000;
 const source = JSON.parse(read('config/health.json'));
 
 // Fake AWS clients: S3 answers by key, CloudWatch with one datapoint.
-function fakes({ stats = NOW - HOUR, hosting = NOW - 24 * HOUR, run = { state: 'done', finished: new Date(NOW - HOUR).toISOString() }, invocations = 12, fail = {} } = {}) {
+function fakes({ stats = NOW - HOUR, hosting = NOW - 24 * HOUR, run = { state: 'done', finished: new Date(NOW - HOUR).toISOString() }, invocations = 12, collector = {}, fail = {} } = {}) {
   const calls = [];
   const s3 = {
     send: async (command) => {
@@ -32,6 +32,13 @@ function fakes({ stats = NOW - HOUR, hosting = NOW - 24 * HOUR, run = { state: '
     send: async (command) => {
       calls.push([command.constructor.name, command.input.MetricName]);
       if (fail.cloudwatch) throw new Error('boom');
+      if (command.input.Namespace === 'DliuTraffic/Collector') {
+        // collector: { Failed: [last 3 h, last 24 h], Accepted: last 24 h }
+        const { Failed = [0, 0], Accepted = 50 } = collector;
+        const hours = (command.input.EndTime - command.input.StartTime) / HOUR;
+        const sum = command.input.MetricName === 'Failed' ? Failed[hours === 3 ? 0 : 1] : Accepted;
+        return { Datapoints: [{ Sum: sum }] };
+      }
       return { Datapoints: invocations == null ? [] : [{ Sum: invocations }] };
     },
   };
@@ -54,7 +61,7 @@ describe('/health checks', () => {
     expect(response.headers['content-type']).toBe('application/health+json');
     expect(response.headers['cache-control']).toBe('public, max-age=60');
     // One cheap read per dependency: no S3 LIST, no Athena, no third parties.
-    expect(deps.calls.map(([name]) => name).sort()).toEqual(['GetMetricStatisticsCommand', 'GetObjectCommand', 'HeadObjectCommand', 'HeadObjectCommand']);
+    expect(deps.calls.map(([name]) => name).sort()).toEqual(['GetMetricStatisticsCommand', 'GetMetricStatisticsCommand', 'GetMetricStatisticsCommand', 'GetMetricStatisticsCommand', 'GetObjectCommand', 'HeadObjectCommand', 'HeadObjectCommand']);
   });
 
   test('stale files warn, then fail with 503', async () => {
@@ -82,6 +89,12 @@ describe('/health checks', () => {
     expect(statusOf(body, 'logging')).toEqual({ key: 'logging', name: 'Request logging', status: 'fail', output: 'read failed' });
     expect(statusOf(body, 'signin')).toEqual({ key: 'signin', name: 'Microsoft sign-in', status: 'fail', output: 'read failed' });
     expect(JSON.stringify(body)).not.toMatch(/boom|Error|bucket|arn:/i);
+  });
+
+  test('content collector: lost events fail, older loss or no events warn', async () => {
+    expect(statusOf(await runHealth(fakes({ collector: { Failed: [1, 1] } }), NOW), 'content-collector')).toMatchObject({ status: 'fail', output: 'events lost' });
+    expect(statusOf(await runHealth(fakes({ collector: { Failed: [0, 2] } }), NOW), 'content-collector')).toMatchObject({ status: 'warn', output: 'events lost earlier' });
+    expect(statusOf(await runHealth(fakes({ collector: { Accepted: 0 } }), NOW), 'content-collector')).toMatchObject({ status: 'warn', output: 'no recent events' });
   });
 
   test('a hanging dependency times out on its own and the answer still comes back', async () => {

@@ -20,6 +20,7 @@ The site is **down** when a critical function fails, and **degraded** when any o
 | `signin` | Microsoft sign-in | no | Sign in takes you to Microsoft, and private data stays locked until you do. | The owner can't sign in to see the full dashboard; guests notice nothing. |
 | `logging` | Request logging | yes | Every visit to every site is recorded as it happens. | New visits stop being recorded and the dashboard stands still. |
 | `bot-check` | Bot check | no | Bots are recognised, so they aren't counted as people. | Bots get counted as people, so visitor numbers run high. |
+| `content-collector` | Content collector | no | Article reading and video playback events the sites send are checked and stored. | The private article and video reports stop updating; visitors notice nothing, and pages and videos keep working. |
 
 ## Guest checks
 
@@ -78,6 +79,11 @@ Example:
       "key": "bot-check",
       "name": "Bot check",
       "status": "pass"
+    },
+    {
+      "key": "content-collector",
+      "name": "Content collector",
+      "status": "pass"
     }
   ]
 }
@@ -89,6 +95,7 @@ Example:
 | `signin` | Microsoft sign-in | The sign-in settings (SSM GetParameters, the same read sign-in does, cached 5 minutes) | The read succeeds | — | The read fails or times out |
 | `logging` | Request logging | How often the log partitioner ran in the last 3 hours (CloudWatch GetMetricStatistics, one metric) | At least once | — | Not at all, or the read fails |
 | `bot-check` | Bot check | The last run's status, bots/status.json (S3 GetObject, one small file), and when hosting/asns.json was last written (S3 HeadObject) | Finished within 7 hours, and the list is under 8 days old | 7–25 hours, or the last run failed, or the list is older | Older than 25 hours, or the read fails |
+| `content-collector` | Content collector | How many events the collector lost in the last 3 and 24 hours, and how many it stored in the last 24 hours (CloudWatch GetMetricStatistics, three reads) | Nothing lost, and events arrived in the last 24 hours | Events were lost 3–24 hours ago, or none arrived in 24 hours | Events were lost in the last 3 hours, or the read fails |
 
 The `pages` and `page-script` functions have no `/health` entry; the guest checks above cover them.
 
