@@ -130,6 +130,7 @@ body.public .private-only { display: none !important; }
 .content-reports { margin: 1.5rem 0 .75rem; }
 .section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
 .section-head .section-title { margin: 0; }
+.section-tools { display: flex; flex-wrap: wrap; gap: .5rem; }
 .content-note { font-size: 13px; margin: .4rem 0 .25rem; }
 .heatmap { border-collapse: separate; border-spacing: 2px; font-size: 11px; }
 .heatmap th { color: var(--dl-muted); font-weight: 500; padding: 0 .25rem; text-align: center; }

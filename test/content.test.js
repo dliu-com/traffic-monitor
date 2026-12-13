@@ -30,6 +30,21 @@ describe('content reports', () => {
     expect(include).not.toContain('bot_reason IS NOT NULL');
   });
 
+  test('signed-in browsers: hidden by default by visitor ID at any time (retroactive), include and only', () => {
+    const hide = contentQueries(filters({ site: 'blog' }), {}, env).articles;
+    expect(hide).toContain('SELECT DISTINCT vid AS signed_vid FROM "traffic"."signed_visitors"');
+    expect(hide).toContain('LEFT JOIN sv ON sv.signed_vid = k.visitor');
+    expect(hide).toMatch(/WHERE .*NOT signed_in/);
+    // The marks are not limited to the report period: a sign-in after the period still removes earlier views.
+    expect(hide).not.toMatch(/signed_visitors"[^)]*dt BETWEEN/);
+    const include = contentQueries({ ...filters({ site: 'blog' }), signed: 'include' }, {}, env).articles;
+    expect(include).not.toMatch(/NOT signed_in|AND signed_in|WHERE signed_in/);
+    const only = contentQueries({ ...filters({ site: 'video' }), signed: 'only' }, {}, env);
+    expect(only.articles).toMatch(/WHERE .*(AND|WHERE) signed_in|signed_in\n|AND signed_in/);
+    // Legacy /t/v plays have no visitor ID, so "only signed-in" leaves them all out.
+    expect(only.videos).toMatch(/bot_reason IS NULL AND false/);
+  });
+
   test('cumulative figures take the session maximum, so repeated or out-of-order reports do not add up', () => {
     const videos = contentQueries(filters({ site: 'video' }), {}, env).videos;
     expect(videos).toContain("max(try_cast(json_extract_scalar(d, '$.w') AS double)) FILTER (WHERE e = 'v_prog')");
@@ -175,6 +190,25 @@ describe('content routes', () => {
     expect((await request('/api/content', { part: 'retention', ct: 'video' })).statusCode).toBe(400);
     expect((await request('/api/content', { part: 'summary', ct: 'video', id: 'a b' })).statusCode).toBe(400);
     expect((await request('/api/content-visitor', { visitor: 'x y' })).statusCode).toBe(400);
+  });
+
+  test('signed=hide|include|only, hide by default; anything else is 400', async () => {
+    expect(JSON.parse((await request('/api/content', { part: 'articles' })).body).filters.signed).toBe('hide');
+    expect(JSON.parse((await request('/api/content', { part: 'articles', signed: 'only' })).body).filters.signed).toBe('only');
+    expect((await request('/api/content', { part: 'articles', signed: 'yes' })).statusCode).toBe(400);
+  });
+
+  test('a visitor timeline shows signed-in events and the sign-ins of that browser, never the user hash', async () => {
+    queries.length = 0;
+    await request('/api/content-visitor', { visitor: 'mv0azdfx1zuol250n119tqhg', part: 'events' });
+    expect(queries[0]).toContain('signed_in');
+    expect(queries[0]).not.toContain('NOT signed_in');
+    queries.length = 0;
+    expect((await request('/api/content-visitor', { visitor: 'mv0azdfx1zuol250n119tqhg', part: 'signed' })).statusCode).toBe(200);
+    expect(queries[0]).toContain("WHERE vid = 'mv0azdfx1zuol250n119tqhg'");
+    expect(queries[0]).toMatch(/^WITH mine AS/);
+    // The rows returned (after the CTEs) never select the hash.
+    expect(queries[0].slice(queries[0].lastIndexOf(')\nSELECT'))).not.toMatch(/\buh\b/);
   });
 
   test('a visitor timeline ignores the site and bot filters', async () => {

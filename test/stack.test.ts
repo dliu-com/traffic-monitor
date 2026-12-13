@@ -24,7 +24,7 @@ test('log bucket allows CloudFront ACL-based delivery and expires logs after a y
 
 test('every CloudWatch log group keeps logs for 90 days', () => {
   const groups = Object.values(template.findResources('AWS::Logs::LogGroup'));
-  expect(groups).toHaveLength(9);
+  expect(groups).toHaveLength(10);
   for (const group of groups) expect(group.Properties.RetentionInDays).toBe(90);
 });
 
@@ -545,4 +545,17 @@ test('/docs/health.md is deployed as Markdown', () => {
     Exclude: ['*'], Include: ['*.md'],
     SystemMetadata: { 'cache-control': 'no-cache', 'content-type': 'text/markdown; charset=utf-8' },
   });
+});
+
+test('signed-in marks: a fixed-name function with no URL, writing only under signed/, kept twice as long as events', () => {
+  template.hasResourceProperties('AWS::Lambda::Function', {
+    FunctionName: 'dliu-traffic-signed-in', Handler: 'signed.handler', ReservedConcurrentExecutions: 2,
+  });
+  const urls = Object.values(template.findResources('AWS::Lambda::Url'));
+  const fn = Object.entries(template.findResources('AWS::Lambda::Function')).find(([, r]) => r.Properties.FunctionName === 'dliu-traffic-signed-in');
+  expect(urls.some((u) => JSON.stringify(u.Properties.TargetFunctionArn).includes(fn![0]))).toBe(false);
+  template.hasResourceProperties('AWS::S3::Bucket', {
+    LifecycleConfiguration: { Rules: Match.arrayWith([Match.objectLike({ Prefix: 'signed/', ExpirationInDays: 730 })]) },
+  });
+  template.hasResourceProperties('AWS::Glue::Table', { TableInput: Match.objectLike({ Name: 'signed_visitors' }) });
 });

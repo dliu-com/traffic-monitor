@@ -112,6 +112,7 @@ function eventDetail(r) {
 }
 const timelineCard = card(t('内容时间线', 'Content timeline'), { subtitle: t('页面脚本上报的事件，所有网站，最新的在前，含机器人', 'events from the page script on every site, newest first, bots included') });
 const linkedNote = el('p', { class: 'dl-muted' });
+const signedNote = el('p', { class: 'dl-muted' });
 const timeline = staticTable({
   empty: t('此时段没有内容事件', 'No content events in this period'),
   rowClass: (r) => (isBot(r) ? 'bot' : null),
@@ -124,7 +125,7 @@ const timeline = staticTable({
     { label: t('IP 地址', 'IP address'), value: (r) => r.ip, href: (r) => ipLink(r.ip), cls: 'nowrap dl-muted' },
   ],
 });
-timelineCard.body.append(linkedNote, timeline.node);
+timelineCard.body.append(signedNote, linkedNote, timeline.node);
 
 const logCard = card(t('请求', 'Requests'), { subtitle: t('最新的在前', 'newest first') });
 const log = pagedTable({
@@ -210,6 +211,20 @@ const loadLinked = widget(linkedNote, () => (visitor.startsWith('ip:') ? Promise
     ...others.flatMap((v, i) => [i ? ', ' : '', el('a', { href: visitorLink(v), text: v })])] : []));
 });
 
+// Sign-ins recorded for this browser (it is left out of the content reports by default) and the other browsers of
+// the same signed-in user.
+const loadSigned = widget(signedNote, () => (visitor.startsWith('ip:') ? Promise.resolve({ rows: [] }) : api(`/api/content-visitor?${visitorParams('signed')}`)), ({ rows }) => {
+  const signIns = rows.filter((r) => r.kind === 'sign-in');
+  const browsers = rows.filter((r) => r.kind === 'browser');
+  if (!signIns.length) { signedNote.replaceChildren(); return; }
+  signedNote.replaceChildren(
+    t('已登录的浏览器（内容报告默认不计入它的所有浏览）：', 'Signed-in browser (all its views are left out of the content reports by default): '),
+    signIns.map((r) => `${r.value} ${formatTime(r.last)}`).join(', '),
+    ...(browsers.length ? [t('。同一用户的其他浏览器：', '. Other browsers of the same user: '),
+      ...browsers.flatMap((r, i) => [i ? ', ' : '', el('a', { href: visitorLink(r.value), text: r.value })])] : []),
+  );
+});
+
 function load() {
   home.setAttribute('href', pageLink('/'));
   setStatus('');
@@ -218,6 +233,7 @@ function load() {
   loadReading();
   loadTimeline();
   loadLinked();
+  loadSigned();
   for (const table of [ips, pages, log]) table.load();
 }
 

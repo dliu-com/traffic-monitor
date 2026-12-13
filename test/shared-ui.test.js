@@ -197,8 +197,13 @@ test('the Site page shows the generic content reports, chosen by content type, w
   for (const part of ['videos', 'articles', 'audience', 'journeys', 'entries_exits', 'clicks', 'searches', 'heatmap', 'embeds', 'qoe', 'performance', 'returning', 'cohorts']) {
     expect(content).toContain(`params('${part}'`);
   }
-  expect(content).toContain("const BOTS = ['hide', 'include', 'only'];");
-  expect(content).toContain('bots: botsMode()');
+  expect(content).toContain("const MODES = ['hide', 'include', 'only'];");
+  expect(content).toContain('bots: botsMode(), signed: signedMode()');
+  // Signed-in users are hidden unless ?signed= says otherwise, and both switches sit in the section head.
+  expect(content).toMatch(/MODES\.includes\(value\) \? value : 'hide'/);
+  expect(content).toContain('[signedSwitch(load), botsSwitch(load)]');
+  expect(read('web/item.js')).toContain('signedSwitch(load), botsSwitch(load)');
+  expect(read('web/visitor.js')).toContain("visitorParams('signed')");
   // No site names: the lists depend on content types only.
   expect(content).not.toMatch(/'(blog|video)'\s*\?|site === /);
 });

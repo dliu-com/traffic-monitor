@@ -114,6 +114,7 @@ Run by `npx jest` before every deploy.
 | Page | Bug | Test file | Test |
 | --- | --- | --- | --- |
 | Site pages (/site) and the home page | Page views counted video files (.mp4 range requests) and HLS video segments as page views. | `test/dashboard.test.js` | page views are HTML answers; the all-path Top pages keeps every request and adds page views |
+| Content reports on the Site page (/site) and the item page (/item) | Blog and video view and play counts included the signed-in users’ (the owner’s) own views, including those the same browser made before signing in. | `test/content.test.js` | signed-in browsers: hidden by default by visitor ID at any time (retroactive), include and only |
 
 ## Rules
 

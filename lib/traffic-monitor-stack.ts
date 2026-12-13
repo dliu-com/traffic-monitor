@@ -61,6 +61,12 @@ export const GLUE_EVENTS_TABLE = 'page_events';
 // The collector's rich events (lambda/collector), JSON lines from Firehose under content/events/dt=YYYY-MM-DD/.
 export const GLUE_CONTENT_TABLE = 'content_events';
 export const CONTENT_PREFIX = 'content';
+// Signed-in browsers (lambda/dashboard/signed.js): JSON lines under signed/dt=YYYY-MM-DD/.
+export const GLUE_SIGNED_TABLE = 'signed_visitors';
+export const SIGNED_PREFIX = 'signed';
+// Other dliu.com apps' servers invoke this function directly (IAM) after a verified sign-in; the name is fixed so
+// they can grant themselves lambda:InvokeFunction on it.
+export const SIGNED_IN_FUNCTION_NAME = 'dliu-traffic-signed-in';
 export const CONTENT_COLUMNS: Array<[string, string]> = [
   ['rt', 'string'], ['site', 'string'], ['ip', 'string'], ['country', 'string'], ['asn', 'string'], ['ua', 'string'],
   ['vid', 'string'], ['vidst', 'string'], ['evid', 'string'], ['evidst', 'string'], ['test', 'boolean'],
@@ -149,6 +155,9 @@ export class TrafficMonitorStack extends Stack {
         { id: 'expire-db-ip-cities', prefix: 'cities/dt=', expiration: Duration.days(props.retentionDays ?? 365) },
         { id: 'expire-page-events', prefix: `${EVENTS_PREFIX}/`, expiration: Duration.days(props.retentionDays ?? 365) },
         { id: 'expire-content-events', prefix: `${CONTENT_PREFIX}/`, expiration: Duration.days(props.retentionDays ?? 365) },
+        // Kept twice as long as the events, so a sign-in still leaves out every event it can apply to (a browser's
+        // events a year before and after it). Signing in again renews it.
+        { id: 'expire-signed-in-marks', prefix: `${SIGNED_PREFIX}/`, expiration: Duration.days(2 * (props.retentionDays ?? 365)) },
         { id: 'expire-abuseipdb-runs', prefix: 'abuseipdb/runs/', expiration: Duration.days(120) },
         // The bot check's per-day counts are needed for 4 days (bots.js); bot-state/reputation.json is kept.
         { id: 'expire-bot-check-state', prefix: 'bot-state/dt=', expiration: Duration.days(7) },
@@ -384,11 +393,14 @@ export class TrafficMonitorStack extends Stack {
     eventsTable.addResourceDependency(database);
     // The collector's events: one JSON object per line; `d` holds the event's own fields as a JSON string.
     jsonTable('ContentEventsTable', GLUE_CONTENT_TABLE, `${CONTENT_PREFIX}/events`, CONTENT_COLUMNS);
+    jsonTable('SignedVisitorsTable', GLUE_SIGNED_TABLE, SIGNED_PREFIX, [
+      ['t', 'string'], ['vid', 'string'], ['uh', 'string'], ['app', 'string'], ['via', 'string'],
+    ]);
     const glueResources = [
       this.formatArn({ service: 'glue', resource: 'catalog' }),
       this.formatArn({ service: 'glue', resource: 'database', resourceName: GLUE_DATABASE }),
       ...[GLUE_TABLE, GLUE_ARCHIVE_TABLE, GLUE_BOTS_TABLE, GLUE_REPUTATION_TABLE, GLUE_CITIES_TABLE, GLUE_EVENTS_TABLE,
-        GLUE_CONTENT_TABLE].map((name) =>
+        GLUE_CONTENT_TABLE, GLUE_SIGNED_TABLE].map((name) =>
         this.formatArn({ service: 'glue', resource: 'table', resourceName: `${GLUE_DATABASE}/${name}` })),
     ];
 
@@ -433,6 +445,7 @@ export class TrafficMonitorStack extends Stack {
         GLUE_CITIES_TABLE,
         GLUE_EVENTS_TABLE,
         GLUE_CONTENT_TABLE,
+        GLUE_SIGNED_TABLE,
         ATHENA_WORKGROUP,
         PARAMETER_PREFIX,
         TENANT_PARAMETER,
@@ -440,6 +453,8 @@ export class TrafficMonitorStack extends Stack {
         BOTS_BUCKET: logBucket.bucketName,
         CATALOG_BUCKET: logBucket.bucketName,
         CATALOG_SITES: catalogSites,
+        VISITOR_KEY_PARAMETER,
+        SIGNED_BUCKET: logBucket.bucketName,
       },
       logGroup: new logs.LogGroup(this, 'DashboardLogs', {
         retention: logs.RetentionDays.THREE_MONTHS,
@@ -473,6 +488,37 @@ export class TrafficMonitorStack extends Stack {
     logBucket.grantRead(dashboardHandler, 'logs/*');
     logBucket.grantRead(dashboardHandler, 'archive/*');
     logBucket.grantRead(dashboardHandler, `${CONTENT_PREFIX}/events/*`);
+    logBucket.grantRead(dashboardHandler, `${SIGNED_PREFIX}/*`);
+    logBucket.grantPut(dashboardHandler, `${SIGNED_PREFIX}/*`);
+
+    // ---------- Signed-in browsers ----------
+    // Invoked directly by other apps' servers (the Blog's /auth/callback) with { v: 1, app, vid, prev?, tid, oid };
+    // no URL, so only principals granted lambda:InvokeFunction can call it. It writes one mark and returns.
+    const signedIn = new lambda.Function(this, 'SignedInFunction', {
+      functionName: SIGNED_IN_FUNCTION_NAME,
+      runtime: lambda.Runtime.NODEJS_22_X,
+      handler: 'signed.handler',
+      code: lambda.Code.fromAsset(path.join(ROOT, 'lambda/dashboard')),
+      timeout: Duration.seconds(10),
+      memorySize: 256,
+      reservedConcurrentExecutions: 2,
+      description: 'Records a browser in which someone signed in to a dliu.com app (pseudonymous)',
+      environment: { VISITOR_KEY_PARAMETER, SIGNED_BUCKET: logBucket.bucketName },
+      logGroup: new logs.LogGroup(this, 'SignedInLogs', {
+        retention: logs.RetentionDays.THREE_MONTHS,
+        removalPolicy: RemovalPolicy.DESTROY,
+      }),
+    });
+    logBucket.grantPut(signedIn, `${SIGNED_PREFIX}/*`);
+    signedIn.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['ssm:GetParameters'],
+      resources: [this.formatArn({ service: 'ssm', resource: 'parameter', resourceName: VISITOR_KEY_PARAMETER.slice(1) })],
+    }));
+    signedIn.addToRolePolicy(new iam.PolicyStatement({
+      actions: ['kms:Decrypt'],
+      resources: ['*'],
+      conditions: { StringEquals: { 'kms:ViaService': `ssm.${this.region}.amazonaws.com` } },
+    }));
     logBucket.grantRead(dashboardHandler, HOSTING_KEY);
     logBucket.grantRead(dashboardHandler, 'bots/*');
     logBucket.grantRead(dashboardHandler, 'reputation/*');

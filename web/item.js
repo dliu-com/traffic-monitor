@@ -4,7 +4,7 @@ import {
 } from './dash.js';
 import { t } from './i18n.js';
 import {
-  barChart, botsMode, botsSwitch, content, contentNote, duration, sessionRowClass, sourceName, visitorCell,
+  barChart, botsMode, botsSwitch, content, signedMode, signedSwitch, contentNote, duration, sessionRowClass, sourceName, visitorCell,
 } from './content.js';
 
 // One video or article: its numbers, retention curve or reading funnel, and every play or read.
@@ -96,7 +96,7 @@ sessionsCard.body.append(sessions.node);
 
 page.append(
   el('p', { class: 'crumbs' }, [home, ' › ', siteCrumb, ' › ', isVideo ? t('视频', 'Video') : t('文章', 'Article')]),
-  el('div', { class: 'page-head' }, [el('h2', {}, [title, ' ', openLink]), el('div', { class: 'page-tools' }, [botsSwitch(load), periodBar(load)])]),
+  el('div', { class: 'page-head' }, [el('h2', {}, [title, ' ', openLink]), el('div', { class: 'page-tools' }, [signedSwitch(load), botsSwitch(load), periodBar(load)])]),
   periodNote,
   contentNote(),
   kpiBox,
@@ -105,6 +105,7 @@ page.append(
   sessionsCard.node,
 );
 
+const SIGNED_TEXT = { hide: t('排除已登录用户', 'signed-in users hidden'), include: t('包括已登录用户', 'signed-in users included'), only: t('只看已登录用户', 'signed-in users only') };
 const BOTS_TEXT = { hide: t('排除机器人', 'bots hidden'), include: t('包括机器人', 'bots included'), only: t('只看机器人', 'bots only') };
 
 const loadSummary = widget(kpiBox, () => q('summary'), ({ filters, rows }) => {
@@ -117,7 +118,7 @@ const loadSummary = widget(kpiBox, () => q('summary'), ({ filters, rows }) => {
     openLink.setAttribute('href', s.url);
     openLink.hidden = false;
   }
-  periodNote.textContent = t(`时段：${periodText(filters)}，${BOTS_TEXT[botsMode()]}。内容 ID：${id}`, `Showing ${periodText(filters)}, ${BOTS_TEXT[botsMode()]}. Content ID: ${id}`);
+  periodNote.textContent = t(`时段：${periodText(filters)}，${BOTS_TEXT[botsMode()]}，${SIGNED_TEXT[signedMode()]}。内容 ID：${id}`, `Showing ${periodText(filters)}, ${BOTS_TEXT[botsMode()]}, ${SIGNED_TEXT[signedMode()]}. Content ID: ${id}`);
   kpiBox.replaceChildren(kpis(isVideo ? [
     [t('播放', 'Plays'), fmt(s.plays), Number(s.estimated_plays) ? t(`其中 ${s.estimated_plays} 次没收到开始事件`, `${s.estimated_plays} without a start event`) : t('全部播放会话', 'Every playback session')],
     [t('计次（1 小时）', 'Capped (1 h)'), fmt(s.capped_plays), t('同一访客 1 小时内只算一次', 'One per visitor per hour')],

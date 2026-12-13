@@ -15,6 +15,10 @@
 //   as people; their totals can drop once it runs. bots=hide (default) | include | only.
 // - Visitors: the signed dl_vid cookie, else the embed cookie dl_evid, else the IP address ("ip:<ip>", an estimate:
 //   IPs are shared and change). Neither a cookie nor an IP is a reliable person.
+// - Signed-in users: a browser in which someone signed in to a dliu.com app (the Blog or this dashboard; see
+//   signed.js) is left out entirely, before and after the sign-in, by its visitor ID (and the unsigned ID it had
+//   before). signed=hide (default) | include | only. Cookie-less (IP) visitors and legacy /t/v plays cannot be
+//   matched, so they always count as not signed in.
 // - Capped counts: a session counts only if the same visitor's previous session of the same item started at least
 //   60 minutes earlier (raw counts every session).
 // - Legacy video reports (/t/v, before the collector) are included in video plays and watch time, as source
@@ -31,6 +35,13 @@ const num = (field) => `try_cast(json_extract_scalar(d, '$.${field}') AS double)
 const str = (field) => `json_extract_scalar(d, '$.${field}')`;
 const TS = (expr) => `date_format(${expr}, '%Y-%m-%dT%H:%i:%sZ')`;
 
+const SIGNED_MODES = ['hide', 'include', 'only'];
+function signedMode(value) {
+  if (value === undefined || value === '') return 'hide';
+  if (!SIGNED_MODES.includes(value)) throw new BadRequest('signed must be hide, include or only');
+  return value;
+}
+
 function contentScope(params = {}) {
   const ct = params.ct || null;
   if (ct !== null && !CONTENT_TYPES.includes(ct)) throw new BadRequest('ct must be article or video');
@@ -43,8 +54,8 @@ function contentScope(params = {}) {
 }
 
 // The shared CTEs: ce holds every kept event (one row per event) with bot_reason, visitor and pv_start.
-function contentBase(filters, env = process.env, { allSites = false, bots = filters.bots } = {}) {
-  const { database, botsTable, contentTable } = settings(env);
+function contentBase(filters, env = process.env, { allSites = false, bots = filters.bots, signed = filters.signed || 'hide' } = {}) {
+  const { database, botsTable, contentTable, signedTable } = settings(env);
   const site = allSites || filters.site === 'all' ? '' : ` AND site = '${filters.site}'`;
   const country = allSites || !filters.country ? ''
     : filters.country === 'unknown' ? " AND coalesce(country, '') IN ('', '-')" : ` AND country = '${filters.country}'`;
@@ -52,7 +63,8 @@ function contentBase(filters, env = process.env, { allSites = false, bots = filt
   if (filters.since) window.push(`pv_start >= from_iso8601_timestamp('${filters.since.replace(' ', 'T')}Z')`);
   if (filters.until) window.push(`pv_start < from_iso8601_timestamp('${filters.until.replace(' ', 'T')}Z')`);
   const botFilter = bots === 'include' ? [] : bots === 'only' ? ['bot_reason IS NOT NULL'] : ['bot_reason IS NULL'];
-  const where = [...window, ...botFilter];
+  const signedFilter = signed === 'include' ? [] : signed === 'only' ? ['signed_in'] : ['NOT signed_in'];
+  const where = [...window, ...botFilter, ...signedFilter];
   return `WITH b AS (
   SELECT dt AS bot_dt, ip AS bot_ip, max(reason) AS flagged
   FROM "${database}"."${botsTable}"
@@ -75,8 +87,12 @@ function contentBase(filters, env = process.env, { allSites = false, bots = filt
     coalesce(max(vid) OVER (PARTITION BY pv), max(evid) OVER (PARTITION BY pv), concat('ip:', min(ip) OVER (PARTITION BY pv))) AS visitor,
     min(ts) OVER (PARTITION BY pv) AS pv_start
   FROM j
+), sv AS (
+  SELECT DISTINCT vid AS signed_vid FROM "${database}"."${signedTable}" WHERE vid IS NOT NULL AND vid <> ''
+), ks AS (
+  SELECT k.*, sv.signed_vid IS NOT NULL AS signed_in FROM k LEFT JOIN sv ON sv.signed_vid = k.visitor
 ), ce AS (
-  SELECT * FROM k${where.length ? `\n  WHERE ${where.join(' AND ')}` : ''}
+  SELECT * FROM ks${where.length ? `\n  WHERE ${where.join(' AND ')}` : ''}
 )`;
 }
 
@@ -90,6 +106,8 @@ function legacyVideoCte(filters, env, bots, id) {
   if (filters.since) window.push(`start >= from_iso8601_timestamp('${filters.since.replace(' ', 'T')}Z')`);
   if (filters.until) window.push(`start < from_iso8601_timestamp('${filters.until.replace(' ', 'T')}Z')`);
   const botFilter = bots === 'include' ? [] : bots === 'only' ? ['bot_reason IS NOT NULL'] : ['bot_reason IS NULL'];
+  // Legacy plays carry no visitor ID, so they are never a signed-in browser's.
+  if (filters.signed === 'only') botFilter.push('false');
   const country = !filters.country ? '' : filters.country === 'unknown' ? " AND coalesce(c_country, '-') = '-'" : ` AND c_country = '${filters.country}'`;
   return `, lraw AS (
   SELECT replace(dt, '/', '-') AS dt, from_iso8601_timestamp(concat("date", 'T', time, 'Z')) AS ts, c_ip AS ip,
@@ -387,11 +405,11 @@ ORDER BY start DESC LIMIT ${ROW_MAX}`,
 // unsigned IDs the visitor function linked to it (logged as _o<old> when it upgraded the cookie).
 function visitorTimeline(filters, visitor, env = process.env) {
   if (!VISITOR.test(visitor || '')) throw new BadRequest('Invalid visitor');
-  const { database, table } = settings(env);
-  const cte = contentBase({ ...filters, site: 'all', country: null }, env, { allSites: true, bots: 'include' });
+  const { database, table, signedTable } = settings(env);
+  const cte = contentBase({ ...filters, site: 'all', country: null }, env, { allSites: true, bots: 'include', signed: 'include' });
   return {
     events: `${cte}
-SELECT ${TS('ts')} AS time, site, e AS event, ct, cid, sid, ip, country, d, bot_reason, bot_reason IS NOT NULL AS is_bot
+SELECT ${TS('ts')} AS time, site, e AS event, ct, cid, sid, ip, country, d, bot_reason, bot_reason IS NOT NULL AS is_bot, signed_in
 FROM ce WHERE visitor = '${visitor}' ORDER BY ts DESC, n DESC LIMIT ${ROW_MAX}`,
     linked: visitor.startsWith('ip:') ? null : `SELECT DISTINCT regexp_extract(vid_log, '^([a-z0-9]{8,40})', 1) AS new_id,
   regexp_extract(vid_log, '_o([a-z0-9]{8,40})', 1) AS old_id
@@ -399,7 +417,17 @@ FROM "${database}"."${table}"
 WHERE dt BETWEEN '${filters.startDay}' AND '${filters.endDay}' AND strpos(vid_log, '_o') > 0
   AND (regexp_extract(vid_log, '^([a-z0-9]{8,40})', 1) = '${visitor}' OR regexp_extract(vid_log, '_o([a-z0-9]{8,40})', 1) = '${visitor}')
 LIMIT 20`,
+    // Sign-ins recorded for this browser (any time), and the other browsers of the same signed-in user (same
+    // pseudonymous hash). The hash itself is not returned.
+    signed: visitor.startsWith('ip:') ? null : `WITH mine AS (
+  SELECT t, uh, app FROM "${database}"."${signedTable}" WHERE vid = '${visitor}'
+), others AS (
+  SELECT vid, max(t) AS t FROM "${database}"."${signedTable}" WHERE uh IN (SELECT uh FROM mine) AND vid <> '${visitor}' GROUP BY vid
+)
+SELECT 'sign-in' AS kind, app AS value, min(t) AS first, max(t) AS last, count(*) AS times FROM mine GROUP BY app
+UNION ALL SELECT 'browser', vid, NULL, t, NULL FROM others
+ORDER BY kind DESC, last DESC LIMIT 50`,
   };
 }
 
-module.exports = { CONTENT_TYPES, ROW_MAX, contentBase, contentQueries, contentScope, visitorTimeline };
+module.exports = { CONTENT_TYPES, ROW_MAX, contentBase, contentQueries, contentScope, signedMode, visitorTimeline };

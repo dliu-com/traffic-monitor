@@ -9,7 +9,8 @@ const { readRuns, reputationQueries, summarize } = require('./abuse');
 const { runHealth, healthResponse } = require('./health');
 const apiAccess = require('./api-access');
 const API_ROUTES = require('./api-routes.json');
-const { contentQueries, visitorTimeline } = require('./content');
+const { contentQueries, signedMode, visitorTimeline } = require('./content');
+const signed = require('./signed');
 const catalog = require('./catalog');
 const { BadRequest, PAGE_MAX, botQueries, ipQueries, listQuery, overviewQueries, pageQueries, parseFilters, settings, videoAudienceQuery, visitorQueries } = require('./queries');
 
@@ -132,6 +133,12 @@ function createHandler(deps = {}) {
       }
       if (path === '/auth/callback') {
         const result = await auth.finishLogin(event, config, siteUrl, { fetchImpl, now: clock() });
+        // A verified sign-in: mark this browser's dl_vid as signed in, so the owner's own views leave the content reports.
+        if (result.location && result.identity) {
+          await (deps.recordSignIn || signed.recordSignIn)({
+            app: 'traffic', vid: signed.cookie(event, 'dl_vid'), prev: signed.cookie(event, 'dl_vprev') || undefined, ...result.identity,
+          });
+        }
         return result.location ? redirect(result.location, result.cookies) : errorPage(result.status, result.error, result.cookies);
       }
       if (path === '/auth/logout') return redirect('/', auth.logoutCookies());
@@ -168,7 +175,7 @@ function createHandler(deps = {}) {
       }
       // Content reports (content.js): part=<name> runs one; list parts get titles from the sites' catalogs.
       if (path === '/api/content') {
-        const filters = parseFilters(params, clock());
+        const filters = { ...parseFilters(params, clock()), signed: signedMode(params.signed) };
         const queries = contentQueries(filters, params);
         if (!Object.hasOwn(queries, params.part || '')) throw new BadRequest('Unknown part');
         let rows = await query(queries[params.part]);

@@ -139,6 +139,7 @@
 <thead><tr><th data-zh="页面">Page</th><th data-zh="问题">Bug</th><th data-zh="测试确认">The test checks</th></tr></thead>
 <tbody>
 <tr><td data-zh="网站页面（/site）和首页">Site pages (/site) and the home page</td><td data-zh="“浏览量”把视频文件（.mp4 分段请求）和 HLS 视频片段也算成了页面浏览。">Page views counted video files (.mp4 range requests) and HLS video segments as page views.</td><td data-zh="浏览量只算返回 HTML 的请求；“热门页面”仍列出所有路径（含媒体）的请求数，并另列浏览量。">Page views count only requests answered with HTML; Top pages still lists requests for every path, media included, with page views in their own column.</td></tr>
+<tr><td data-zh="网站页面（/site）的内容报告和内容详情页（/item）">Content reports on the Site page (/site) and the item page (/item)</td><td data-zh="博客和视频的浏览、播放统计包括了已登录用户（站长）自己的浏览，包括同一浏览器登录之前的浏览。">Blog and video view and play counts included the signed-in users’ (the owner’s) own views, including those the same browser made before signing in.</td><td data-zh="默认排除已登录的浏览器：只有服务器在验证登录后（博客的 /auth/callback 或本仪表板的登录）才记录该浏览器的 dl_vid（及升级前的旧 ID），记录不限时段，因此登录前后的浏览都被排除；伪造的 ID 被拒绝；signed=include/only 可查看；不保存账号，只保存假名哈希。">Signed-in browsers are left out by default: only a server that has just verified a sign-in (the Blog’s /auth/callback or this dashboard’s) records the browser’s dl_vid (and its pre-upgrade ID), and the marks are not limited to the report period, so views before and after the sign-in are both left out; forged IDs are refused; signed=include/only shows them; no account is stored, only a pseudonymous hash.</td></tr>
 </tbody>
 </table></div>
 

@@ -49,7 +49,7 @@ root.append(table([t('接口', 'Endpoint'), t('用途', 'Purpose')], [
   ['/api/list', t('可搜索、分页的请求、页面、IP 和来源列表', 'Searchable, paginated requests, pages, IPs and referrers')],
   ['/api/ip, /api/visitor, /api/page', t('单个 IP、访客或页面的详细报告', 'Details for one IP, visitor or page')],
   ['/api/video-audience', t('每个视频的播放次数、观看时长以及观看页和嵌入来源', 'Plays and watch time per video, split by watch page and embed')],
-  ['/api/content', t('收集器的内容报表：文章和视频列表、单个内容详情（留存曲线、阅读漏斗、章节）、受众、浏览路径、时段热图、嵌入网站、播放质量、性能和回访', 'Collector content reports: article and video lists, one item\'s details (retention curve, reading funnel, sections), audience, journeys, time heatmap, embed sites, playback quality, performance and returning visitors')],
+  ['/api/content', t('收集器的内容报表：文章和视频列表、单个内容详情（留存曲线、阅读漏斗、章节）、受众、浏览路径、时段热图、嵌入网站、播放质量、性能和回访；默认排除已登录用户（signed=hide|include|only）', 'Collector content reports: article and video lists, one item\'s details (retention curve, reading funnel, sections), audience, journeys, time heatmap, embed sites, playback quality, performance and returning visitors; signed-in users left out by default (signed=hide|include|only)')],
   ['/api/content-visitor', t('一个访客在所有网站的内容事件时间线', 'One visitor\'s content-event timeline across sites')],
   ['/api/bot-records, /api/bots, /api/abuse, /api/networks', t('机器人活动、运行状态、信誉检查和网络名称', 'Bot activity, job status, reputation checks and network names')],
 ]));

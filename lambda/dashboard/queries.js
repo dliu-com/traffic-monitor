@@ -51,13 +51,14 @@ function settings(env = process.env) {
   const citiesTable = env.GLUE_CITIES_TABLE || 'ip_cities';
   const eventsTable = env.GLUE_EVENTS_TABLE || 'page_events';
   const contentTable = env.GLUE_CONTENT_TABLE || 'content_events';
-  if (![database, table, archiveTable, botsTable, reputationTable, citiesTable, eventsTable, contentTable].every((name) => IDENTIFIER.test(name))) throw new Error('Invalid Glue identifiers');
+  const signedTable = env.GLUE_SIGNED_TABLE || 'signed_visitors';
+  if (![database, table, archiveTable, botsTable, reputationTable, citiesTable, eventsTable, contentTable, signedTable].every((name) => IDENTIFIER.test(name))) throw new Error('Invalid Glue identifiers');
   const siteHosts = {};
   for (const entry of String(env.SITES || '').split(',')) {
     const [key, host] = entry.split('=').map((s) => s.trim());
     if (key) siteHosts[key] = host || key;
   }
-  return { database, table, archiveTable, botsTable, reputationTable, citiesTable, eventsTable, contentTable, sites: Object.keys(siteHosts), siteHosts, rootDomain: env.ROOT_DOMAIN || 'dliu.com' };
+  return { database, table, archiveTable, botsTable, reputationTable, citiesTable, eventsTable, contentTable, signedTable, sites: Object.keys(siteHosts), siteHosts, rootDomain: env.ROOT_DOMAIN || 'dliu.com' };
 }
 
 const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);

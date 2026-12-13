@@ -14,24 +14,28 @@ const svgEl = (tag, attrs = {}) => {
   return node;
 };
 
-// ---- the bots filter: hide (default), include or only, kept in ?bots= ----
-const BOTS = ['hide', 'include', 'only'];
+// ---- the report filters, kept in the URL: ?bots= (hide by default, unless "Include bots" is ticked) and ?signed=
+// (browsers in which someone signed in to a dliu.com app; hidden by default) ----
+const MODES = ['hide', 'include', 'only'];
 export function botsMode() {
   const value = new URLSearchParams(location.search).get('bots');
-  if (BOTS.includes(value)) return value;
+  if (MODES.includes(value)) return value;
   return includeBots() ? 'include' : 'hide';
 }
-export function botsSwitch(onChange) {
-  const group = el('div', { class: 'dl-segmented dl-segmented-small', role: 'group', 'aria-label': t('机器人', 'Bots') });
-  const labels = { hide: t('排除机器人', 'Hide bots'), include: t('包括机器人', 'Include bots'), only: t('只看机器人', 'Only bots') };
+export function signedMode() {
+  const value = new URLSearchParams(location.search).get('signed');
+  return MODES.includes(value) ? value : 'hide';
+}
+function modeSwitch(param, current, label, labels, onChange) {
+  const group = el('div', { class: 'dl-segmented dl-segmented-small', role: 'group', 'aria-label': label });
   const draw = () => {
-    for (const button of group.children) button.setAttribute('aria-pressed', String(button.value === botsMode()));
+    for (const button of group.children) button.setAttribute('aria-pressed', String(button.value === current()));
   };
-  for (const mode of BOTS) {
+  for (const mode of MODES) {
     const button = el('button', { type: 'button', value: mode, text: labels[mode] });
     button.addEventListener('click', () => {
       const url = new URL(location.href);
-      url.searchParams.set('bots', mode);
+      url.searchParams.set(param, mode);
       history.replaceState(null, '', url);
       draw();
       onChange();
@@ -41,16 +45,21 @@ export function botsSwitch(onChange) {
   draw();
   return group;
 }
+export const botsSwitch = (onChange) => modeSwitch('bots', botsMode, t('机器人', 'Bots'),
+  { hide: t('排除机器人', 'Hide bots'), include: t('包括机器人', 'Include bots'), only: t('只看机器人', 'Only bots') }, onChange);
+export const signedSwitch = (onChange) => modeSwitch('signed', signedMode, t('已登录用户', 'Signed-in users'),
+  { hide: t('排除已登录', 'Hide signed-in'), include: t('包括已登录', 'Include signed-in'), only: t('只看已登录', 'Only signed-in') }, onChange);
 export const contentLink = (path, params) => {
-  const link = pageLink(path, params);
-  const bots = new URLSearchParams(location.search).get('bots');
-  return BOTS.includes(bots) ? `${link}&bots=${bots}` : link;
+  let link = pageLink(path, params);
+  const q = new URLSearchParams(location.search);
+  for (const param of ['bots', 'signed']) if (MODES.includes(q.get(param))) link += `&${param}=${q.get(param)}`;
+  return link;
 };
 export const itemLink = (site, ct, id) => contentLink('/item', { site, ct, id });
 
 export const contentNote = () => el('p', { class: 'dl-muted content-note' }, [t(
-  '内容报告来自页面脚本的事件。“计次（1 小时）”：同一访客对同一内容 1 小时内只算一次。爬虫 User-Agent 立即排除；其他机器人（托管网络、扫描器等）要等机器人检查（每 6 小时）处理完那一天才会排除，在此之前算作真人。访客按 Cookie 计；没有 Cookie 时按 IP 估算。',
-  'Content reports come from the page script’s events. “Capped (1 h)” counts one per visitor and item per hour. Crawler user agents are left out at once; other bots (hosting networks, scanners and so on) only once the bot check (every 6 hours) has processed that day, and count as people until then. Visitors are counted by cookie, or estimated by IP without one.',
+  '内容报告来自页面脚本的事件。“计次（1 小时）”：同一访客对同一内容 1 小时内只算一次。爬虫 User-Agent 立即排除；其他机器人（托管网络、扫描器等）要等机器人检查（每 6 小时）处理完那一天才会排除，在此之前算作真人。访客按 Cookie 计；没有 Cookie 时按 IP 估算。默认排除已登录用户：在任何 dliu.com 应用（博客、本仪表板）登录过的浏览器，其登录前后的所有浏览都不计入。',
+  'Content reports come from the page script’s events. “Capped (1 h)” counts one per visitor and item per hour. Crawler user agents are left out at once; other bots (hosting networks, scanners and so on) only once the bot check (every 6 hours) has processed that day, and count as people until then. Visitors are counted by cookie, or estimated by IP without one. Signed-in users are left out by default: every view from a browser in which someone signed in to a dliu.com app (the Blog, this dashboard), before and after the sign-in.',
 )]);
 
 // ---- small formatting helpers ----
@@ -76,7 +85,7 @@ const titleOf = (r) => r.title || r.cid;
 
 // GET /api/content with the page's period, country and bots filter.
 export function content(params) {
-  return api(`/api/content?${new URLSearchParams({ ...filters(), bots: botsMode(), ...params })}`);
+  return api(`/api/content?${new URLSearchParams({ ...filters(), bots: botsMode(), signed: signedMode(), ...params })}`);
 }
 
 // A bar chart of values against labels (retention curves, reading funnels).
@@ -379,7 +388,7 @@ export function contentSection(site) {
     const wanted = new URLSearchParams(location.search).get('tab');
     show(sections.find((s) => s.key === wanted) || open || sections[0]);
   }
-  const head = el('div', { class: 'section-head' }, [el('h2', { class: 'section-title', text: t('内容报告', 'Content reports') }), botsSwitch(load)]);
+  const head = el('div', { class: 'section-head' }, [el('h2', { class: 'section-title', text: t('内容报告', 'Content reports') }), el('div', { class: 'section-tools' }, [signedSwitch(load), botsSwitch(load)])]);
   const node = el('section', { class: 'content-reports private-only' }, [head, contentNote(), tabs, panels]);
   return { node, load };
 }

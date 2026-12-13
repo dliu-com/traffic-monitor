@@ -372,6 +372,22 @@
       ],
       "file": "test/dashboard.test.js",
       "test": "page views are HTML answers; the all-path Top pages keeps every request and adds page views"
+    },
+    {
+      "page": [
+        "网站页面（/site）的内容报告和内容详情页（/item）",
+        "Content reports on the Site page (/site) and the item page (/item)"
+      ],
+      "bug": [
+        "博客和视频的浏览、播放统计包括了已登录用户（站长）自己的浏览，包括同一浏览器登录之前的浏览。",
+        "Blog and video view and play counts included the signed-in users’ (the owner’s) own views, including those the same browser made before signing in."
+      ],
+      "checks": [
+        "默认排除已登录的浏览器：只有服务器在验证登录后（博客的 /auth/callback 或本仪表板的登录）才记录该浏览器的 dl_vid（及升级前的旧 ID），记录不限时段，因此登录前后的浏览都被排除；伪造的 ID 被拒绝；signed=include/only 可查看；不保存账号，只保存假名哈希。",
+        "Signed-in browsers are left out by default: only a server that has just verified a sign-in (the Blog’s /auth/callback or this dashboard’s) records the browser’s dl_vid (and its pre-upgrade ID), and the marks are not limited to the report period, so views before and after the sign-in are both left out; forged IDs are refused; signed=include/only shows them; no account is stored, only a pseudonymous hash."
+      ],
+      "file": "test/content.test.js",
+      "test": "signed-in browsers: hidden by default by visitor ID at any time (retroactive), include and only"
     }
   ]
 }
