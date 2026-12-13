@@ -58,8 +58,8 @@ export const contentLink = (path, params) => {
 export const itemLink = (site, ct, id) => contentLink('/item', { site, ct, id });
 
 export const contentNote = () => el('p', { class: 'dl-muted content-note' }, [t(
-  '内容报告来自页面脚本的事件。“计次（1 小时）”：同一访客对同一内容 1 小时内只算一次。爬虫 User-Agent 立即排除；其他机器人（托管网络、扫描器等）要等机器人检查（每 6 小时）处理完那一天才会排除，在此之前算作真人。访客按 Cookie 计；没有 Cookie 时按 IP 估算。默认排除已登录用户：在任何 dliu.com 应用（博客、本仪表板）登录过的浏览器，其登录前后的所有浏览都不计入。',
-  'Content reports come from the page script’s events. “Capped (1 h)” counts one per visitor and item per hour. Crawler user agents are left out at once; other bots (hosting networks, scanners and so on) only once the bot check (every 6 hours) has processed that day, and count as people until then. Visitors are counted by cookie, or estimated by IP without one. Signed-in users are left out by default: every view from a browser in which someone signed in to a dliu.com app (the Blog, this dashboard), before and after the sign-in.',
+  '内容报告来自页面脚本的事件。“计次（1 小时）”：同一访客对同一内容 1 小时内只算一次。爬虫 User-Agent 立即排除；其他机器人（托管网络、扫描器等）要等机器人检查（每 6 小时）处理完那一天才会排除，在此之前算作真人。访客按 Cookie 计；没有 Cookie 时按 IP 估算。默认排除已登录用户：浏览器在任何 dliu.com 应用（博客、本仪表板）首次登录之后的浏览不计入（之后登出也一样）；登录之前的浏览照常计入。',
+  'Content reports come from the page script’s events. “Capped (1 h)” counts one per visitor and item per hour. Crawler user agents are left out at once; other bots (hosting networks, scanners and so on) only once the bot check (every 6 hours) has processed that day, and count as people until then. Visitors are counted by cookie, or estimated by IP without one. Signed-in users are left out by default: every view a browser starts from its first sign-in to a dliu.com app (the Blog, this dashboard) on, even after signing out; its views before that still count.',
 )]);
 
 // ---- small formatting helpers ----

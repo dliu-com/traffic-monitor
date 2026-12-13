@@ -30,12 +30,16 @@ describe('content reports', () => {
     expect(include).not.toContain('bot_reason IS NOT NULL');
   });
 
-  test('signed-in browsers: hidden by default by visitor ID at any time (retroactive), include and only', () => {
+  test('signed-in browsers: only views started at or after the first sign-in, for good; include and only', () => {
     const hide = contentQueries(filters({ site: 'blog' }), {}, env).articles;
-    expect(hide).toContain('SELECT DISTINCT vid AS signed_vid FROM "traffic"."signed_visitors"');
+    // One time per browser: its first sign-in, whatever app and however many sign-ins follow.
+    expect(hide).toContain('SELECT vid AS signed_vid, min(from_iso8601_timestamp(t)) AS first_sign_in');
+    expect(hide).toMatch(/FROM "traffic"\."signed_visitors" WHERE [^)]*GROUP BY vid/);
+    // Each view is judged by its own start time against that first sign-in.
+    expect(hide).toContain('coalesce(k.pv_start >= sv.first_sign_in, false) AS signed_in');
     expect(hide).toContain('LEFT JOIN sv ON sv.signed_vid = k.visitor');
     expect(hide).toMatch(/WHERE .*NOT signed_in/);
-    // The marks are not limited to the report period: a sign-in after the period still removes earlier views.
+    // Marks are not limited to the report period, so a sign-in before the period still applies to it.
     expect(hide).not.toMatch(/signed_visitors"[^)]*dt BETWEEN/);
     const include = contentQueries({ ...filters({ site: 'blog' }), signed: 'include' }, {}, env).articles;
     expect(include).not.toMatch(/NOT signed_in|AND signed_in|WHERE signed_in/);
@@ -43,6 +47,31 @@ describe('content reports', () => {
     expect(only.articles).toMatch(/WHERE .*(AND|WHERE) signed_in|signed_in\n|AND signed_in/);
     // Legacy /t/v plays have no visitor ID, so "only signed-in" leaves them all out.
     expect(only.videos).toMatch(/bot_reason IS NULL AND false/);
+  });
+
+  test('a view before the first sign-in stays counted, even if the sign-in comes days later', () => {
+    const hide = contentQueries(filters({ site: 'blog' }), {}, env).articles;
+    // Not "any mark for this visitor": a mark only covers views starting at or after its time.
+    expect(hide).not.toContain('signed_vid IS NOT NULL AS signed_in');
+    expect(hide).not.toMatch(/pv_start\s*<\s*sv\.first_sign_in|max\(from_iso8601_timestamp\(t\)\)/);
+  });
+
+  test('views after the sign-in session expires or after signing out are still signed-in (no end time)', () => {
+    const hide = contentQueries(filters({ site: 'blog' }), {}, env).articles;
+    const sv = hide.slice(hide.indexOf('sv AS ('), hide.indexOf('ks AS ('));
+    expect(sv).not.toMatch(/until|expir|session/i);
+    expect(hide).not.toMatch(/first_sign_in\s*\+|pv_start\s*<\s*/);
+  });
+
+  test('the scheduled bot check is still the only thing that removes counted views, independent of sign-ins', () => {
+    const q = contentQueries(filters({ site: 'blog' }), {}, env).articles;
+    // Bot verdicts by day and IP flag the whole view; bots=hide leaves it out whether or not the browser signed in.
+    expect(q).toContain('FROM "traffic"."bot_ips"');
+    expect(q).toContain('LEFT JOIN b ON bot_dt = dt AND bot_ip = ip');
+    expect(q).toContain('max(event_bot) OVER (PARTITION BY pv) AS bot_reason');
+    expect(q).toMatch(/WHERE bot_reason IS NULL AND NOT signed_in/);
+    const signedOnly = contentQueries({ ...filters({ site: 'blog' }), signed: 'only' }, {}, env).articles;
+    expect(signedOnly).toMatch(/WHERE bot_reason IS NULL AND signed_in/);
   });
 
   test('cumulative figures take the session maximum, so repeated or out-of-order reports do not add up', () => {

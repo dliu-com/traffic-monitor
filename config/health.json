@@ -379,15 +379,63 @@
         "Content reports on the Site page (/site) and the item page (/item)"
       ],
       "bug": [
-        "博客和视频的浏览、播放统计包括了已登录用户（站长）自己的浏览，包括同一浏览器登录之前的浏览。",
-        "Blog and video view and play counts included the signed-in users’ (the owner’s) own views, including those the same browser made before signing in."
+        "博客和视频的浏览、播放统计包括了已登录用户（站长）自己的浏览。",
+        "Blog and video view and play counts included the signed-in users’ (the owner’s) own views."
       ],
       "checks": [
-        "默认排除已登录的浏览器：只有服务器在验证登录后（博客的 /auth/callback 或本仪表板的登录）才记录该浏览器的 dl_vid（及升级前的旧 ID），记录不限时段，因此登录前后的浏览都被排除；伪造的 ID 被拒绝；signed=include/only 可查看；不保存账号，只保存假名哈希。",
-        "Signed-in browsers are left out by default: only a server that has just verified a sign-in (the Blog’s /auth/callback or this dashboard’s) records the browser’s dl_vid (and its pre-upgrade ID), and the marks are not limited to the report period, so views before and after the sign-in are both left out; forged IDs are refused; signed=include/only shows them; no account is stored, only a pseudonymous hash."
+        "默认排除已登录的浏览：只有服务器在验证登录后（博客的 /auth/callback 或本仪表板的登录）才记录该浏览器的 dl_vid（及升级前的旧 ID）和登录时间；每次浏览按它自己的开始时间与该浏览器的首次登录时间比较，从首次登录起的浏览永久排除（登出或会话过期后仍是同一访客 ID）；伪造的 ID 被拒绝；signed=include/only 可查看；不保存任何账号信息。",
+        "Signed-in views are left out by default: only a server that has just verified a sign-in (the Blog’s /auth/callback or this dashboard’s) records the browser’s dl_vid (and its pre-upgrade ID) with the time; each view is judged by its own start time against that browser’s first sign-in, and views from the first sign-in on are left out for good (after signing out or the session expiring it is still the same visitor ID); forged IDs are refused; signed=include/only shows them; no account data is stored."
       ],
       "file": "test/content.test.js",
-      "test": "signed-in browsers: hidden by default by visitor ID at any time (retroactive), include and only"
+      "test": "signed-in browsers: only views started at or after the first sign-in, for good; include and only"
+    },
+    {
+      "page": [
+        "网站页面（/site）的内容报告和内容详情页（/item）",
+        "Content reports on the Site page (/site) and the item page (/item)"
+      ],
+      "file": "test/content.test.js",
+      "bug": [
+        "（规则）登录不能收回已计入的浏览。",
+        "(Rule) A sign-in must never take back views already counted."
+      ],
+      "checks": [
+        "同一浏览器先浏览、几小时或几天后才登录：登录之前的浏览仍然计入。",
+        "A view, then a sign-in hours or days later: the earlier view stays counted."
+      ],
+      "test": "a view before the first sign-in stays counted, even if the sign-in comes days later"
+    },
+    {
+      "page": [
+        "网站页面（/site）的内容报告和内容详情页（/item）",
+        "Content reports on the Site page (/site) and the item page (/item)"
+      ],
+      "file": "test/content.test.js",
+      "bug": [
+        "（规则）登录会话过期或登出后的浏览仍属于已登录用户。",
+        "(Rule) Views after the sign-in session expires or after signing out still belong to the signed-in user."
+      ],
+      "checks": [
+        "标记没有结束时间：首次登录之后的浏览，即使会话已过期，也默认排除。",
+        "Marks have no end time: views after the first sign-in stay left out even once the session has expired."
+      ],
+      "test": "views after the sign-in session expires or after signing out are still signed-in (no end time)"
+    },
+    {
+      "page": [
+        "网站页面（/site）的内容报告和内容详情页（/item）",
+        "Content reports on the Site page (/site) and the item page (/item)"
+      ],
+      "file": "test/content.test.js",
+      "bug": [
+        "（规则）只有定时机器人检查可以事后移除已计入的浏览。",
+        "(Rule) Only the scheduled bot check may later remove a view already counted."
+      ],
+      "checks": [
+        "之后被定时机器人检查判定为机器人的浏览，在 bots=hide 下被移除，与是否登录无关。",
+        "A view later flagged by the scheduled bot check is removed under bots=hide, whether or not the browser signed in."
+      ],
+      "test": "the scheduled bot check is still the only thing that removes counted views, independent of sign-ins"
     }
   ]
 }

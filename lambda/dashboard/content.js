@@ -15,10 +15,12 @@
 //   as people; their totals can drop once it runs. bots=hide (default) | include | only.
 // - Visitors: the signed dl_vid cookie, else the embed cookie dl_evid, else the IP address ("ip:<ip>", an estimate:
 //   IPs are shared and change). Neither a cookie nor an IP is a reliable person.
-// - Signed-in users: a browser in which someone signed in to a dliu.com app (the Blog or this dashboard; see
-//   signed.js) is left out entirely, before and after the sign-in, by its visitor ID (and the unsigned ID it had
-//   before). signed=hide (default) | include | only. Cookie-less (IP) visitors and legacy /t/v plays cannot be
-//   matched, so they always count as not signed in.
+// - Signed-in users: once someone signs in to a dliu.com app (the Blog or this dashboard; see signed.js) in a
+//   browser, every view or play that browser starts from that first sign-in on is signed-in, for good (signing out
+//   or the session expiring changes nothing: it is still the same visitor ID). Views it started before the first
+//   sign-in stay ordinary views: a sign-in never takes back a view already counted; only the scheduled bot check can
+//   (bots=hide). Matched by visitor ID (and the unsigned ID the browser had before). signed=hide (default) |
+//   include | only. Cookie-less (IP) visitors and legacy /t/v plays cannot be matched, so they are never signed-in.
 // - Capped counts: a session counts only if the same visitor's previous session of the same item started at least
 //   60 minutes earlier (raw counts every session).
 // - Legacy video reports (/t/v, before the collector) are included in video plays and watch time, as source
@@ -88,9 +90,10 @@ function contentBase(filters, env = process.env, { allSites = false, bots = filt
     min(ts) OVER (PARTITION BY pv) AS pv_start
   FROM j
 ), sv AS (
-  SELECT DISTINCT vid AS signed_vid FROM "${database}"."${signedTable}" WHERE vid IS NOT NULL AND vid <> ''
+  SELECT vid AS signed_vid, min(from_iso8601_timestamp(t)) AS first_sign_in
+  FROM "${database}"."${signedTable}" WHERE vid IS NOT NULL AND vid <> '' AND t IS NOT NULL GROUP BY vid
 ), ks AS (
-  SELECT k.*, sv.signed_vid IS NOT NULL AS signed_in FROM k LEFT JOIN sv ON sv.signed_vid = k.visitor
+  SELECT k.*, coalesce(k.pv_start >= sv.first_sign_in, false) AS signed_in FROM k LEFT JOIN sv ON sv.signed_vid = k.visitor
 ), ce AS (
   SELECT * FROM ks${where.length ? `\n  WHERE ${where.join(' AND ')}` : ''}
 )`;

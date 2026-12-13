@@ -216,7 +216,7 @@ const loadSigned = widget(signedNote, () => (visitor.startsWith('ip:') ? Promise
   const signIns = rows.filter((r) => r.kind === 'sign-in');
   if (!signIns.length) { signedNote.replaceChildren(); return; }
   signedNote.replaceChildren(
-    t('已登录的浏览器（内容报告默认不计入它的所有浏览）：', 'Signed-in browser (all its views are left out of the content reports by default): '),
+    t('已登录的浏览器（内容报告默认不计入它从首次登录起的浏览）：', 'Signed-in browser (its views from the first sign-in on are left out of the content reports by default): '),
     signIns.map((r) => `${r.value} ${formatTime(r.last)}`).join(', '),
   );
 });

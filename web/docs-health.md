@@ -114,7 +114,10 @@ Run by `npx jest` before every deploy.
 | Page | Bug | Test file | Test |
 | --- | --- | --- | --- |
 | Site pages (/site) and the home page | Page views counted video files (.mp4 range requests) and HLS video segments as page views. | `test/dashboard.test.js` | page views are HTML answers; the all-path Top pages keeps every request and adds page views |
-| Content reports on the Site page (/site) and the item page (/item) | Blog and video view and play counts included the signed-in users’ (the owner’s) own views, including those the same browser made before signing in. | `test/content.test.js` | signed-in browsers: hidden by default by visitor ID at any time (retroactive), include and only |
+| Content reports on the Site page (/site) and the item page (/item) | Blog and video view and play counts included the signed-in users’ (the owner’s) own views. | `test/content.test.js` | signed-in browsers: only views started at or after the first sign-in, for good; include and only |
+| Content reports on the Site page (/site) and the item page (/item) | (Rule) A sign-in must never take back views already counted. | `test/content.test.js` | a view before the first sign-in stays counted, even if the sign-in comes days later |
+| Content reports on the Site page (/site) and the item page (/item) | (Rule) Views after the sign-in session expires or after signing out still belong to the signed-in user. | `test/content.test.js` | views after the sign-in session expires or after signing out are still signed-in (no end time) |
+| Content reports on the Site page (/site) and the item page (/item) | (Rule) Only the scheduled bot check may later remove a view already counted. | `test/content.test.js` | the scheduled bot check is still the only thing that removes counted views, independent of sign-ins |
 
 ## Rules
 
