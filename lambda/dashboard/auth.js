@@ -191,8 +191,8 @@ async function finishLogin(event, config, siteUrl, { fetchImpl = fetch, now = Da
     name: claims.name,
     oid: claims.oid,
   }, config, now);
-  // identity: for the signed-in browser mark (signed.js), never sent to the browser.
-  return { location: '/', cookies: [clearAuth, cookie(SESSION_COOKIE, session, SESSION_SECONDS)], identity: { tid: claims.tid, oid: claims.oid } };
+  // verified: the sign-in passed every check, so index.js marks this browser as signed in (signed.js).
+  return { location: '/', cookies: [clearAuth, cookie(SESSION_COOKIE, session, SESSION_SECONDS)], verified: true };
 }
 
 function logoutCookies() {

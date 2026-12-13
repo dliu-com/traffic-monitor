@@ -7,11 +7,11 @@
 // - other apps' servers (the Blog's /auth/callback) by invoking the SignedInFunction Lambda directly, which only
 //   roles granted lambda:InvokeFunction on it can do (IAM, never a browser).
 // A mark is one JSON line under signed/dt=YYYY-MM-DD/ (Glue table signed_visitors): the time, the visitor ID, the app
-// and a pseudonymous user hash, HMAC-SHA256 of "<tenant>:<object id>" with a key derived from the visitor signing key,
-// so the same person's browsers can be linked across apps without storing the account. Nothing identifying is logged.
+// and how the ID was supplied. Nothing about the account is sent, stored or logged, so marks cannot be linked to a
+// person or to each other beyond the browser itself; dl_vid is shared by every .dliu.com site, so one sign-in leaves
+// that browser out on all of them.
 const crypto = require('crypto');
 
-const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ID = /^[a-z0-9]{8,40}$/;
 const APP = /^[a-z0-9-]{1,30}$/;
 const PREFIX = 'signed';
@@ -24,20 +24,14 @@ function vidStatus(id, key) {
   return id[1] === '1' && crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(id.slice(24))) ? 's' : 'x';
 }
 
-function userHash(key, tid, oid) {
-  const userKey = crypto.createHmac('sha256', key).update('dliu-user-hash-v1').digest();
-  return crypto.createHmac('sha256', userKey).update(`${tid.toLowerCase()}:${oid.toLowerCase()}`).digest('hex').slice(0, 32);
-}
-
 /**
  * Builds the mark (JSON lines) for one verified sign-in, or returns { error }. vid is the browser's dl_vid; prev
  * (optional) its dl_vprev, the unsigned ID it had before the visitor function upgraded it, so views made under that
  * older ID are left out too. An unsigned vid is accepted (a browser whose cookie is upgraded on this very response).
  */
-function buildMark({ vid, prev, tid, oid, app }, key, now = Date.now()) {
+function buildMark({ vid, prev, app }, key, now = Date.now()) {
   if (!key) return { error: 'key' };
   if (typeof app !== 'string' || !APP.test(app)) return { error: 'app' };
-  if (typeof tid !== 'string' || !GUID.test(tid) || typeof oid !== 'string' || !GUID.test(oid)) return { error: 'user' };
   const status = vidStatus(vid, key);
   if (status === 'x') return { error: 'vid' };
   const ids = [[vid, 'vid']];
@@ -46,8 +40,7 @@ function buildMark({ vid, prev, tid, oid, app }, key, now = Date.now()) {
     ids.push([prev, 'prev']);
   }
   const t = new Date(now).toISOString();
-  const uh = userHash(key, tid, oid);
-  return { lines: ids.map(([id, via]) => JSON.stringify({ t, vid: id, uh, app, via })), t };
+  return { lines: ids.map(([id, via]) => JSON.stringify({ t, vid: id, app, via })), t };
 }
 
 function cookie(event, name) {
@@ -99,12 +92,12 @@ async function recordSignIn(input, { env = process.env, getKey = () => visitorKe
   }
 }
 
-/** The SignedInFunction (direct invoke only): { v: 1, app, vid, prev?, tid, oid } -> { ok, error? }. */
+/** The SignedInFunction (direct invoke only): { v: 1, app, vid, prev? } -> { ok, error? }. Any other key is refused. */
 async function handler(event) {
   if (!event || typeof event !== 'object' || event.v !== 1) return { ok: false, error: 'version' };
-  const extra = Object.keys(event).filter((k) => !['v', 'app', 'vid', 'prev', 'tid', 'oid'].includes(k));
+  const extra = Object.keys(event).filter((k) => !['v', 'app', 'vid', 'prev'].includes(k));
   if (extra.length) return { ok: false, error: 'fields' };
   return recordSignIn(event);
 }
 
-module.exports = { buildMark, cookie, handler, recordSignIn, userHash, vidStatus, PREFIX };
+module.exports = { buildMark, cookie, handler, recordSignIn, vidStatus, PREFIX };

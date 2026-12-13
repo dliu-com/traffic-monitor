@@ -198,7 +198,7 @@ describe('content routes', () => {
     expect((await request('/api/content', { part: 'articles', signed: 'yes' })).statusCode).toBe(400);
   });
 
-  test('a visitor timeline shows signed-in events and the sign-ins of that browser, never the user hash', async () => {
+  test('a visitor timeline shows signed-in events and the sign-ins of that browser, linking no other browser', async () => {
     queries.length = 0;
     await request('/api/content-visitor', { visitor: 'mv0azdfx1zuol250n119tqhg', part: 'events' });
     expect(queries[0]).toContain('signed_in');
@@ -206,9 +206,7 @@ describe('content routes', () => {
     queries.length = 0;
     expect((await request('/api/content-visitor', { visitor: 'mv0azdfx1zuol250n119tqhg', part: 'signed' })).statusCode).toBe(200);
     expect(queries[0]).toContain("WHERE vid = 'mv0azdfx1zuol250n119tqhg'");
-    expect(queries[0]).toMatch(/^WITH mine AS/);
-    // The rows returned (after the CTEs) never select the hash.
-    expect(queries[0].slice(queries[0].lastIndexOf(')\nSELECT'))).not.toMatch(/\buh\b/);
+    expect(queries[0]).not.toMatch(/\buh\b|vid <>/);
   });
 
   test('a visitor timeline ignores the site and bot filters', async () => {

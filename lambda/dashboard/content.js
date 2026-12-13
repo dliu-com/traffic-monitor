@@ -417,16 +417,10 @@ FROM "${database}"."${table}"
 WHERE dt BETWEEN '${filters.startDay}' AND '${filters.endDay}' AND strpos(vid_log, '_o') > 0
   AND (regexp_extract(vid_log, '^([a-z0-9]{8,40})', 1) = '${visitor}' OR regexp_extract(vid_log, '_o([a-z0-9]{8,40})', 1) = '${visitor}')
 LIMIT 20`,
-    // Sign-ins recorded for this browser (any time), and the other browsers of the same signed-in user (same
-    // pseudonymous hash). The hash itself is not returned.
-    signed: visitor.startsWith('ip:') ? null : `WITH mine AS (
-  SELECT t, uh, app FROM "${database}"."${signedTable}" WHERE vid = '${visitor}'
-), others AS (
-  SELECT vid, max(t) AS t FROM "${database}"."${signedTable}" WHERE uh IN (SELECT uh FROM mine) AND vid <> '${visitor}' GROUP BY vid
-)
-SELECT 'sign-in' AS kind, app AS value, min(t) AS first, max(t) AS last, count(*) AS times FROM mine GROUP BY app
-UNION ALL SELECT 'browser', vid, NULL, t, NULL FROM others
-ORDER BY kind DESC, last DESC LIMIT 50`,
+    // Sign-ins recorded for this browser (any time), by app. Marks carry no account, so nothing links browsers.
+    signed: visitor.startsWith('ip:') ? null : `SELECT 'sign-in' AS kind, app AS value, min(t) AS first, max(t) AS last, count(*) AS times
+FROM "${database}"."${signedTable}" WHERE vid = '${visitor}'
+GROUP BY app ORDER BY last DESC LIMIT 50`,
   };
 }
 

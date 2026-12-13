@@ -394,7 +394,7 @@ export class TrafficMonitorStack extends Stack {
     // The collector's events: one JSON object per line; `d` holds the event's own fields as a JSON string.
     jsonTable('ContentEventsTable', GLUE_CONTENT_TABLE, `${CONTENT_PREFIX}/events`, CONTENT_COLUMNS);
     jsonTable('SignedVisitorsTable', GLUE_SIGNED_TABLE, SIGNED_PREFIX, [
-      ['t', 'string'], ['vid', 'string'], ['uh', 'string'], ['app', 'string'], ['via', 'string'],
+      ['t', 'string'], ['vid', 'string'], ['app', 'string'], ['via', 'string'],
     ]);
     const glueResources = [
       this.formatArn({ service: 'glue', resource: 'catalog' }),
@@ -492,7 +492,7 @@ export class TrafficMonitorStack extends Stack {
     logBucket.grantPut(dashboardHandler, `${SIGNED_PREFIX}/*`);
 
     // ---------- Signed-in browsers ----------
-    // Invoked directly by other apps' servers (the Blog's /auth/callback) with { v: 1, app, vid, prev?, tid, oid };
+    // Invoked directly by other apps' servers (the Blog's /auth/callback) with { v: 1, app, vid, prev? } (no account data);
     // no URL, so only principals granted lambda:InvokeFunction can call it. It writes one mark and returns.
     const signedIn = new lambda.Function(this, 'SignedInFunction', {
       functionName: SIGNED_IN_FUNCTION_NAME,

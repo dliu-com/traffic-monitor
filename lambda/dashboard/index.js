@@ -134,9 +134,9 @@ function createHandler(deps = {}) {
       if (path === '/auth/callback') {
         const result = await auth.finishLogin(event, config, siteUrl, { fetchImpl, now: clock() });
         // A verified sign-in: mark this browser's dl_vid as signed in, so the owner's own views leave the content reports.
-        if (result.location && result.identity) {
+        if (result.location && result.verified && signed.cookie(event, 'dl_vid')) {
           await (deps.recordSignIn || signed.recordSignIn)({
-            app: 'traffic', vid: signed.cookie(event, 'dl_vid'), prev: signed.cookie(event, 'dl_vprev') || undefined, ...result.identity,
+            app: 'traffic', vid: signed.cookie(event, 'dl_vid'), prev: signed.cookie(event, 'dl_vprev') || undefined,
           });
         }
         return result.location ? redirect(result.location, result.cookies) : errorPage(result.status, result.error, result.cookies);
